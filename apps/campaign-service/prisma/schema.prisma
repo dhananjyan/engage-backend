@@ -1,0 +1,59 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider      = "prisma-client-js"
+  output        = "../../../node_modules/@prisma/client/campaign"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+model Campaign {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  
+  name              String    @db.VarChar(255)
+  channel           String    @db.VarChar(20) // 'push' | 'email'
+  segmentId         String    @map("segment_id") @db.Uuid
+  templateId        String    @map("template_id") @db.Uuid
+  templateVersionId String    @map("template_version_id") @db.Uuid
+  status            String    @db.VarChar(20) // 'draft' | 'scheduled' | 'sending' | 'sent' | 'failed'
+  scheduledAt       DateTime? @map("scheduled_at") @db.Timestamptz
+
+  @@index([tenantId])
+  @@map("campaigns")
+}
+
+model Schedule {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  
+  campaignId String   @map("campaign_id") @db.Uuid
+  runAt      DateTime @map("run_at") @db.Timestamptz
+  executed   Boolean  @default(false)
+
+  @@index([tenantId])
+  @@index([runAt, executed])
+  @@map("schedules")
+}
+
+model Suppression {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId           String   @map("tenant_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  
+  userId             String?  @map("user_id") @db.Uuid
+  channel            String?  @db.VarChar(20) // 'email' | 'push' | 'sms' | 'whatsapp' | 'global'
+  reason             String   @db.VarChar(255)
+  suppressedManually Boolean  @default(true) @map("suppressed_manually")
+
+  @@index([tenantId])
+  @@index([tenantId, userId, channel])
+  @@map("suppressions")
+}

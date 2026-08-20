@@ -1,0 +1,26 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider      = "prisma-client-js"
+  output        = "../../../node_modules/@prisma/client/segmentation"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+model Segment {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  
+  name             String    @db.VarChar(255)
+  description      String?   @db.Text
+  filterDefinition Json      @map("filter_definition") @db.JsonB
+  isDynamic        Boolean   @default(true) @map("is_dynamic")
+  lastEvaluatedAt  DateTime? @map("last_evaluated_at") @db.Timestamptz
+
+  @@index([tenantId])
+  @@map("segments")
+}

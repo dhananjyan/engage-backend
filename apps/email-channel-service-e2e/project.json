@@ -1,0 +1,20 @@
+{
+  "name": "email-channel-service-e2e",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "implicitDependencies": ["email-channel-service"],
+  "targets": {
+    "e2e": {
+      "executor": "@nx/jest:jest",
+      "outputs": ["{workspaceRoot}/coverage/{e2eProjectRoot}"],
+      "dependsOn": [
+        "email-channel-service:build",
+        "email-channel-service:serve"
+      ],
+      "options": {
+        "jestConfig": "apps/email-channel-service-e2e/jest.config.cts",
+        "passWithNoTests": true
+      }
+    }
+  }
+}

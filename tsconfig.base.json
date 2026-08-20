@@ -1,0 +1,34 @@
+{
+  "compileOnSave": false,
+  "compilerOptions": {
+    "rootDir": ".",
+    "sourceMap": true,
+    "declaration": false,
+    "moduleResolution": "bundler",
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "importHelpers": true,
+    "target": "es2015",
+    "module": "esnext",
+    "lib": ["es2020", "dom"],
+    "types": ["node"],
+    "skipLibCheck": true,
+    "skipDefaultLibCheck": true,
+    "strict": false,
+    "paths": {
+      "@engage-backend/common": ["./libs/common/src/index.ts"],
+      "@engage-backend/dto": ["./libs/dto/src/index.ts"],
+      "@engage-backend/config": ["./libs/config/src/index.ts"],
+      "@prisma/client/ingestion": ["./node_modules/@prisma/client/ingestion/index.d.ts"],
+      "@prisma/client/profile": ["./node_modules/@prisma/client/profile/index.d.ts"],
+      "@prisma/client/segmentation": ["./node_modules/@prisma/client/segmentation/index.d.ts"],
+      "@prisma/client/template": ["./node_modules/@prisma/client/template/index.d.ts"],
+      "@prisma/client/campaign": ["./node_modules/@prisma/client/campaign/index.d.ts"],
+      "@prisma/client/email-channel": ["./node_modules/@prisma/client/email-channel/index.d.ts"],
+      "@prisma/client/push-channel": ["./node_modules/@prisma/client/push-channel/index.d.ts"],
+      "@prisma/client/reporting": ["./node_modules/@prisma/client/reporting/index.d.ts"],
+      "@prisma/client/gateway": ["./node_modules/@prisma/client/gateway/index.d.ts"]
+    }
+  },
+  "exclude": ["node_modules", "tmp"]
+}

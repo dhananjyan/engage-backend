@@ -1,0 +1,206 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from './prisma.service';
+import { ListUsersQueryDto, UpdateConsentDto, CreateProfileDto } from '@engage-backend/dto';
+import { HttpClientService, CommonLogger } from '@engage-backend/common';
+import { firstValueFrom } from 'rxjs';
+
+@Injectable()
+export class ProfileService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly httpClient: HttpClientService,
+    private readonly logger: CommonLogger,
+  ) {}
+
+  async listProfiles(tenantId: string, query: ListUsersQueryDto) {
+    this.logger.customLog(
+      'info',
+      'profile-service',
+      'ProfileService.listProfiles',
+      `Listing profiles with query: ${JSON.stringify(query)}`,
+      { tenantId }
+    );
+
+    const page = query.page || 1;
+    let limit = query.limit || 20;
+    // Strict ceiling limit mapping to prevent large unbounded queries
+    limit = Math.min(limit, 100);
+    const skip = (page - 1) * limit;
+
+    const where: any = { tenantId };
+    if (query.email) {
+      where.email = query.email;
+    }
+    if (query.externalUserId) {
+      where.externalUserId = query.externalUserId;
+    }
+
+    const profiles = await this.prisma.profile.findMany({
+      where,
+      skip,
+      take: limit,
+    });
+
+    // Map null attributes predictably to {} to avoid client parsing inconsistencies
+    return profiles.map((p) => ({
+      ...p,
+      attributes: p.attributes || {},
+    }));
+  }
+
+  async getProfile(tenantId: string, userId: string) {
+    this.logger.customLog(
+      'info',
+      'profile-service',
+      'ProfileService.getProfile',
+      `Fetching detailed profile: ${userId}`,
+      { tenantId }
+    );
+
+    const profile = await this.prisma.profile.findFirst({
+      where: { id: userId, tenantId },
+    });
+
+    if (!profile) {
+      throw new NotFoundException(`Profile with ID ${userId} not found`);
+    }
+
+    let events = [];
+    let errorMetadata: any = null;
+
+    try {
+      const ingestionBaseUrl = process.env.INGESTION_SERVICE_URL || 'http://localhost:3001';
+      const ingestionUrl = `${ingestionBaseUrl}/engage/ingestion/v1/events?userId=${userId}`;
+      const timeoutMs = Number(process.env.INGESTION_SERVICE_TIMEOUT_MS) || 5000;
+
+      this.logger.customLog(
+        'info',
+        'profile-service',
+        'ProfileService.getProfile',
+        `Calling ingestion-service: ${ingestionUrl} (timeout: ${timeoutMs}ms)`,
+        { tenantId, userId }
+      );
+
+      const res = await firstValueFrom(
+        this.httpClient.get(ingestionUrl, { timeout: timeoutMs })
+      );
+      events = res.data || [];
+    } catch (err: any) {
+      this.logger.customLog(
+        'error',
+        'profile-service',
+        'ProfileService.getProfile',
+        `Failed to retrieve events from ingestion-service: ${err.message}`,
+        { tenantId, userId }
+      );
+
+      errorMetadata = {
+        eventHistoryError: {
+          code: 'INGESTION_UNAVAILABLE',
+          message: `Ingestion service unreachable or timed out: ${err.message}`,
+        },
+      };
+    }
+
+    return {
+      ...profile,
+      attributes: profile.attributes || {},
+      events,
+      ...(errorMetadata && { _metadata: errorMetadata }),
+    };
+  }
+
+  async updateConsent(tenantId: string, userId: string, dto: UpdateConsentDto) {
+    this.logger.customLog(
+      'info',
+      'profile-service',
+      'ProfileService.updateConsent',
+      `Updating channel consent for user: ${userId} (${dto.channel} -> ${dto.status})`,
+      { tenantId }
+    );
+
+    return this.prisma.consent.upsert({
+      where: {
+        tenantId_userId_channel: {
+          tenantId,
+          userId,
+          channel: dto.channel,
+        },
+      },
+      create: {
+        tenantId,
+        userId,
+        channel: dto.channel,
+        status: dto.status,
+        updatedReason: dto.updatedReason,
+      },
+      update: {
+        status: dto.status,
+        updatedReason: dto.updatedReason,
+      },
+    });
+  }
+
+  async getConsent(tenantId: string, userId: string, channel?: string) {
+    this.logger.customLog(
+      'info',
+      'profile-service',
+      'ProfileService.getConsent',
+      `Fetching consent details for user: ${userId}${channel ? ` (channel: ${channel})` : ''}`,
+      { tenantId }
+    );
+
+    if (channel) {
+      const record = await this.prisma.consent.findFirst({
+        where: { tenantId, userId, channel },
+      });
+      return record ? [record] : [];
+    }
+
+    return this.prisma.consent.findMany({
+      where: { tenantId, userId },
+    });
+  }
+
+  async createProfile(tenantId: string, dto: CreateProfileDto) {
+    this.logger.customLog(
+      'info',
+      'profile-service',
+      'ProfileService.createProfile',
+      `Upserting profile for userId: ${dto.userId}`,
+      { tenantId }
+    );
+
+    const existing = await this.prisma.profile.findFirst({
+      where: { id: dto.userId, tenantId },
+    });
+
+    if (existing) {
+      const existingAttrs = (existing.attributes as Record<string, any>) || {};
+      const mergedAttrs = { ...existingAttrs, ...(dto.attributes || {}) };
+
+      return this.prisma.profile.update({
+        where: { id: dto.userId },
+        data: {
+          email: dto.email !== undefined && dto.email !== null ? dto.email : existing.email,
+          name: dto.name !== undefined && dto.name !== null ? dto.name : existing.name,
+          plan: dto.plan !== undefined && dto.plan !== null ? dto.plan : existing.plan,
+          externalUserId: dto.externalUserId !== undefined && dto.externalUserId !== null ? dto.externalUserId : existing.externalUserId,
+          attributes: mergedAttrs,
+        },
+      });
+    }
+
+    return this.prisma.profile.create({
+      data: {
+        id: dto.userId,
+        tenantId,
+        externalUserId: dto.externalUserId,
+        email: dto.email || null,
+        name: dto.name || null,
+        plan: dto.plan || null,
+        attributes: dto.attributes || {},
+      },
+    });
+  }
+}

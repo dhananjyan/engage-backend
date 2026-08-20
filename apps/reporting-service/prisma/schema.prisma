@@ -1,0 +1,43 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider      = "prisma-client-js"
+  output        = "../../../node_modules/@prisma/client/reporting"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+model CampaignStats {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  
+  campaignId        String   @map("campaign_id") @db.Uuid
+  sentCount         Int      @default(0) @map("sent_count")
+  deliveredCount    Int      @default(0) @map("delivered_count")
+  openedCount       Int      @default(0) @map("opened_count")
+  clickedCount      Int      @default(0) @map("clicked_count")
+  bouncedCount      Int      @default(0) @map("bounced_count")
+  failedCount       Int      @default(0) @map("failed_count")
+  unsubscribedCount Int      @default(0) @map("unsubscribed_count")
+
+  @@unique([tenantId, campaignId])
+  @@index([tenantId])
+  @@map("campaign_stats")
+}
+
+model ProcessedWebhook {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+  
+  providerMessageId String   @map("provider_message_id") @db.VarChar(255)
+  eventType         String   @map("event_type") @db.VarChar(50)
+
+  @@unique([tenantId, providerMessageId, eventType])
+  @@index([tenantId])
+  @@map("processed_webhooks")
+}

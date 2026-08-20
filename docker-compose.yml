@@ -1,0 +1,178 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: engage
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - '6379:6379'
+    volumes:
+      - redisdata:/data
+
+  gateway-service:
+    build:
+      context: .
+      dockerfile: apps/gateway-service/Dockerfile
+    ports:
+      - '3000:3000'
+    environment:
+      - PORT=3000
+      - SERVICE_NAME=gateway-service
+      - JWT_SECRET=supersecretjwtkey123!
+      - INTERNAL_API_KEY=staticinternalapikeysecret456!
+      - REDIS_URL=redis://redis:6379
+      - API_KEY_MAPPING=clientkey123:c24b24cb-4d43-4e45-8120-ef82e44d3201,clientkeyabc:c24b24cb-4d43-4e45-8120-ef82e44d3202
+      - INGESTION_SERVICE_URL=http://ingestion-service:3001
+      - PROFILE_SERVICE_URL=http://profile-service:3002
+      - SEGMENTATION_SERVICE_URL=http://segmentation-service:3003
+      - TEMPLATE_SERVICE_URL=http://template-service:3004
+      - CAMPAIGN_SERVICE_URL=http://campaign-service:3005
+      - REPORTING_SERVICE_URL=http://reporting-service:3008
+    depends_on:
+      - redis
+
+  ingestion-service:
+    build:
+      context: .
+      dockerfile: apps/ingestion-service/Dockerfile
+    ports:
+      - '3001:3001'
+    environment:
+      - PORT=3001
+      - SERVICE_NAME=ingestion-service
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/engage?schema=ingestion
+      - REDIS_URL=redis://redis:6379
+      - INTERNAL_API_KEY=staticinternalapikeysecret456!
+      - SDK_PAYLOAD_SIZE_LIMIT_KB=50
+    depends_on:
+      - postgres
+      - redis
+
+  profile-service:
+    build:
+      context: .
+      dockerfile: apps/profile-service/Dockerfile
+    ports:
+      - '3002:3002'
+    environment:
+      - PORT=3002
+      - SERVICE_NAME=profile-service
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/engage?schema=profile
+      - INTERNAL_API_KEY=staticinternalapikeysecret456!
+      - INGESTION_SERVICE_URL=http://ingestion-service:3001
+    depends_on:
+      - postgres
+
+  segmentation-service:
+    build:
+      context: .
+      dockerfile: apps/segmentation-service/Dockerfile
+    ports:
+      - '3003:3003'
+    environment:
+      - PORT=3003
+      - SERVICE_NAME=segmentation-service
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/engage?schema=segmentation
+      - INTERNAL_API_KEY=staticinternalapikeysecret456!
+      - PROFILE_SERVICE_URL=http://profile-service:3002
+    depends_on:
+      - postgres
+
+  template-service:
+    build:
+      context: .
+      dockerfile: apps/template-service/Dockerfile
+    ports:
+      - '3004:3004'
+    environment:
+      - PORT=3004
+      - SERVICE_NAME=template-service
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/engage?schema=template
+      - INTERNAL_API_KEY=staticinternalapikeysecret456!
+    depends_on:
+      - postgres
+
+  campaign-service:
+    build:
+      context: .
+      dockerfile: apps/campaign-service/Dockerfile
+    ports:
+      - '3005:3005'
+    environment:
+      - PORT=3005
+      - SERVICE_NAME=campaign-service
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/engage?schema=campaign
+      - REDIS_URL=redis://redis:6379
+      - INTERNAL_API_KEY=staticinternalapikeysecret456!
+      - PROFILE_SERVICE_URL=http://profile-service:3002
+      - SEGMENTATION_SERVICE_URL=http://segmentation-service:3003
+      - TEMPLATE_SERVICE_URL=http://template-service:3004
+    depends_on:
+      - postgres
+      - redis
+
+  email-channel-service:
+    build:
+      context: .
+      dockerfile: apps/email-channel-service/Dockerfile
+    ports:
+      - '3006:3006'
+    environment:
+      - PORT=3006
+      - SERVICE_NAME=email-channel-service
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/engage?schema=email_channel
+      - REDIS_URL=redis://redis:6379
+      - INTERNAL_API_KEY=staticinternalapikeysecret456!
+    depends_on:
+      - postgres
+      - redis
+
+  push-channel-service:
+    build:
+      context: .
+      dockerfile: apps/push-channel-service/Dockerfile
+    ports:
+      - '3007:3007'
+    environment:
+      - PORT=3007
+      - SERVICE_NAME=push-channel-service
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/engage?schema=push_channel
+      - REDIS_URL=redis://redis:6379
+      - INTERNAL_API_KEY=staticinternalapikeysecret456!
+    depends_on:
+      - postgres
+      - redis
+
+  reporting-service:
+    build:
+      context: .
+      dockerfile: apps/reporting-service/Dockerfile
+    ports:
+      - '3008:3008'
+    environment:
+      - PORT=3008
+      - SERVICE_NAME=reporting-service
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/engage?schema=reporting
+      - REDIS_URL=redis://redis:6379
+      - INTERNAL_API_KEY=staticinternalapikeysecret456!
+      - WEBHOOK_SIGNATURE_KEY=default-secret
+      - CAMPAIGN_SERVICE_URL=http://campaign-service:3005
+      - EMAIL_CHANNEL_SERVICE_URL=http://email-channel-service:3006
+      - PUSH_CHANNEL_SERVICE_URL=http://push-channel-service:3007
+    depends_on:
+      - postgres
+      - redis
+
+volumes:
+  pgdata:
+  redisdata:

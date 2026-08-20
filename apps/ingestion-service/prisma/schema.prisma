@@ -1,0 +1,60 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider      = "prisma-client-js"
+  output        = "../../../node_modules/@prisma/client/ingestion"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+model Event {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  
+  eventName  String   @map("event_name") @db.VarChar(255)
+  userId     String   @map("user_id") @db.Uuid
+  properties Json?    @db.JsonB
+  source     String   @db.VarChar(50)
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz
+
+  @@index([tenantId])
+  @@index([tenantId, userId])
+  @@index([tenantId, occurredAt])
+  @@map("events")
+}
+
+model Attribute {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  
+  userId    String   @map("user_id") @db.Uuid
+  key       String   @db.VarChar(255)
+  value     String?  @db.Text
+
+  @@unique([tenantId, userId, key])
+  @@index([tenantId])
+  @@index([tenantId, userId])
+  @@map("attributes")
+}
+
+model ImportJob {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  
+  fileName      String?  @map("file_name") @db.VarChar(255)
+  status        String   @db.VarChar(20) // 'pending' | 'processing' | 'completed' | 'failed'
+  totalRows     Int?     @map("total_rows")
+  processedRows Int?     @map("processed_rows")
+  errorSummary  Json?    @map("error_summary") @db.JsonB
+
+  @@index([tenantId])
+  @@map("import_jobs")
+}

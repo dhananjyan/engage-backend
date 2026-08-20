@@ -1,0 +1,43 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider      = "prisma-client-js"
+  output        = "../../../node_modules/@prisma/client/profile"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+model Profile {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  
+  externalUserId String   @map("external_user_id") @db.VarChar(255)
+  email          String?  @db.VarChar(255)
+  name           String?  @db.VarChar(255)
+  plan           String?  @db.VarChar(100)
+  attributes     Json?    @db.JsonB
+
+  @@unique([tenantId, externalUserId])
+  @@index([tenantId])
+  @@map("profiles")
+}
+
+model Consent {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  
+  userId        String   @map("user_id") @db.Uuid
+  channel       String   @db.VarChar(20) // 'email' | 'push' | 'sms' | 'whatsapp'
+  status        String   @db.VarChar(20) // 'opted_in' | 'opted_out' | 'bounced'
+  updatedReason String?  @map("updated_reason") @db.VarChar(255)
+
+  @@unique([tenantId, userId, channel])
+  @@index([tenantId])
+  @@map("consent")
+}

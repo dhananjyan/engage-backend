@@ -1,0 +1,41 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider      = "prisma-client-js"
+  output        = "../../../node_modules/@prisma/client/template"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+model Template {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  
+  name             String   @db.VarChar(255)
+  channel          String   @db.VarChar(20) // 'email' | 'push'
+  currentVersionId String?  @map("current_version_id") @db.Uuid
+
+  @@index([tenantId])
+  @@map("templates")
+}
+
+model TemplateVersion {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  
+  templateId    String   @map("template_id") @db.Uuid
+  versionNumber Int      @map("version_number")
+  subject       String?  @db.VarChar(500)
+  body          Json     @db.JsonB
+  modifiedBy    String?  @map("modified_by") @db.Uuid
+
+  @@unique([templateId, versionNumber])
+  @@index([tenantId])
+  @@map("template_versions")
+}

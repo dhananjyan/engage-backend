@@ -1,0 +1,30 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider      = "prisma-client-js"
+  output        = "../../../node_modules/@prisma/client/push-channel"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+model DeliveryLog {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  
+  campaignId        String    @map("campaign_id") @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  status            String    @db.VarChar(20) // 'sent' | 'delivered' | 'opened' | 'clicked' | 'bounced' | 'failed'
+  provider          String    @db.VarChar(50) // 'fcm' | 'apns'
+  providerMessageId String?   @map("provider_message_id") @db.VarChar(255)
+  errorDetail       String?   @map("error_detail") @db.Text
+  eventAt           DateTime? @map("event_at") @db.Timestamptz
+
+  @@index([tenantId])
+  @@index([tenantId, campaignId])
+  @@index([tenantId, userId])
+  @@map("delivery_log")
+}
