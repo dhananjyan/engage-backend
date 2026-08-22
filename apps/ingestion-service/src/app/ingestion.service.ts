@@ -14,7 +14,7 @@ export class IngestionService {
     private readonly logger: CommonLogger,
     private readonly httpClient: HttpClientService,
     @InjectQueue('csv-import-queue') private readonly csvQueue: Queue,
-  ) {}
+  ) { }
 
   async createEvent(tenantId: string, dto: EventIngestDto) {
     const limitBytes = Number(process.env.MAX_EVENT_PAYLOAD_BYTES) || 51200; // Default 50KB
@@ -89,38 +89,45 @@ export class IngestionService {
 
   async ensureProfileExists(tenantId: string, userId: string, initialAttributes?: Record<string, any>) {
     const profileBaseUrl = process.env.PROFILE_SERVICE_URL || 'http://localhost:3002';
-    const createUrl = `${profileBaseUrl}/engage/profile/v1/users`;
+    const checkUrl = `${profileBaseUrl}/engage/profile/v1/users/${userId}`;
 
-    const email = initialAttributes?.email || null;
-    const name = initialAttributes?.name || null;
-    const plan = initialAttributes?.plan || null;
-    const externalUserId = initialAttributes?.externalUserId || userId;
-
-    const attributes: Record<string, any> = { ...initialAttributes };
-    delete attributes.email;
-    delete attributes.name;
-    delete attributes.plan;
-    delete attributes.externalUserId;
-
+    this.logger.customLog("info", "ingestion-service", 'IngestionService.ensureProfileExists', "")
     try {
-      await firstValueFrom(
-        this.httpClient.post(createUrl, {
-          userId,
-          externalUserId,
-          email,
-          name,
-          plan,
-          attributes,
-        })
-      );
+      await firstValueFrom(this.httpClient.get(checkUrl));
     } catch (err: any) {
-      this.logger.customLog(
-        'error',
-        'ingestion-service',
-        'IngestionService.ensureProfileExists',
-        `Failed to ensure/upsert profile in profile-service: ${err.message}`,
-        { tenantId }
-      );
+      if (err.response?.status === 404) {
+        const createUrl = `${profileBaseUrl}/engage/profile/v1/users`;
+
+        const email = initialAttributes?.email || null;
+        const name = initialAttributes?.name || null;
+        const plan = initialAttributes?.plan || null;
+        const externalUserId = initialAttributes?.externalUserId || userId;
+
+        const attributes: Record<string, any> = { ...initialAttributes };
+        delete attributes.email;
+        delete attributes.name;
+        delete attributes.plan;
+        delete attributes.externalUserId;
+
+        await firstValueFrom(
+          this.httpClient.post(createUrl, {
+            userId,
+            externalUserId,
+            email,
+            name,
+            plan,
+            attributes,
+          })
+        );
+      } else {
+        this.logger.customLog(
+          'error',
+          'ingestion-service',
+          'IngestionService.ensureProfileExists',
+          `Failed to check profile existence: ${err.message}`,
+          { tenantId }
+        );
+      }
     }
   }
 

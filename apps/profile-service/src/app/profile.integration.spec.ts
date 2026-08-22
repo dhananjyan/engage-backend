@@ -278,6 +278,47 @@ describe('Profile Service Integration Tests', () => {
       expect(result).toEqual([]);
     });
   });
+  describe('createProfile - Default consent initialization', () => {
+    it('should initialize consent for all channels with the default value configured in env', async () => {
+      process.env.DEFAULT_CONSENT_STATUS = 'opted_in';
+      const dto = {
+        userId: mockUserId,
+        externalUserId: 'ext-user-999',
+        email: 'test@example.com',
+        name: 'Test Upsert',
+        plan: 'gold',
+        attributes: { company: 'Test' },
+      };
+
+      prismaMock.profile.create.mockResolvedValue({ id: mockUserId, ...dto });
+
+      const result = await controller.createProfile({ tenantId: mockTenantId }, dto);
+
+      expect(prismaMock.profile.create).toHaveBeenCalled();
+      expect(prismaMock.consent.upsert).toHaveBeenCalledTimes(4);
+      expect(prismaMock.consent.upsert).toHaveBeenCalledWith({
+        where: {
+          tenantId_userId_channel: {
+            tenantId: mockTenantId,
+            userId: mockUserId,
+            channel: 'email',
+          },
+        },
+        create: {
+          tenantId: mockTenantId,
+          userId: mockUserId,
+          channel: 'email',
+          status: 'opted_in',
+          updatedReason: 'Default status applied on profile creation',
+        },
+        update: {
+          status: 'opted_in',
+          updatedReason: 'Default status applied on profile creation',
+        },
+      });
+      expect(result.id).toBe(mockUserId);
+    });
+  });
 
   describe('Logger Credential Masking Safety', () => {
     it('should verify log masking hides PII/emails from details payloads where configured', () => {

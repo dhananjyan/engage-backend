@@ -10,6 +10,7 @@ import {
   GlobalExceptionFilter,
   RedisThrottlerStorage,
   UrcGuard,
+  UrcInterceptor,
 } from '@engage-backend/common';
 import { gatewayConfigSchema, validateConfig } from '@engage-backend/config';
 
@@ -130,6 +131,12 @@ import { ReportingProxyService } from './proxies/reporting-proxy.service';
     {
       provide: APP_GUARD,
       useClass: GatewayThrottlerGuard, // Third: Rate limits request per-tenant context
+    },
+
+    // Global Interceptor Configuration
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: UrcInterceptor, // Log every request end stats
     },
 
     // Global exception filter provider

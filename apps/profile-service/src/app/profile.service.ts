@@ -167,40 +167,58 @@ export class ProfileService {
       'info',
       'profile-service',
       'ProfileService.createProfile',
-      `Upserting profile for userId: ${dto.userId}`,
+      `Creating new profile for userId: ${dto.userId}`,
       { tenantId }
     );
 
-    const existing = await this.prisma.profile.findFirst({
-      where: { id: dto.userId, tenantId },
-    });
-
-    if (existing) {
-      const existingAttrs = (existing.attributes as Record<string, any>) || {};
-      const mergedAttrs = { ...existingAttrs, ...(dto.attributes || {}) };
-
-      return this.prisma.profile.update({
-        where: { id: dto.userId },
+    try {
+      const profile = await this.prisma.profile.create({
         data: {
-          email: dto.email !== undefined && dto.email !== null ? dto.email : existing.email,
-          name: dto.name !== undefined && dto.name !== null ? dto.name : existing.name,
-          plan: dto.plan !== undefined && dto.plan !== null ? dto.plan : existing.plan,
-          externalUserId: dto.externalUserId !== undefined && dto.externalUserId !== null ? dto.externalUserId : existing.externalUserId,
-          attributes: mergedAttrs,
+          id: dto.userId,
+          tenantId,
+          externalUserId: dto.externalUserId,
+          email: dto.email || null,
+          name: dto.name || null,
+          plan: dto.plan || null,
+          attributes: dto.attributes || {},
         },
       });
-    }
 
-    return this.prisma.profile.create({
-      data: {
-        id: dto.userId,
-        tenantId,
-        externalUserId: dto.externalUserId,
-        email: dto.email || null,
-        name: dto.name || null,
-        plan: dto.plan || null,
-        attributes: dto.attributes || {},
-      },
-    });
+      const defaultStatus = process.env.DEFAULT_CONSENT_STATUS || 'opted_out';
+      const channels = ['email', 'push', 'sms', 'whatsapp'];
+
+      for (const channel of channels) {
+        await this.prisma.consent.upsert({
+          where: {
+            tenantId_userId_channel: {
+              tenantId,
+              userId: dto.userId,
+              channel,
+            },
+          },
+          create: {
+            tenantId,
+            userId: dto.userId,
+            channel,
+            status: defaultStatus,
+            updatedReason: 'Default status applied on profile creation',
+          },
+          update: {
+            status: defaultStatus,
+            updatedReason: 'Default status applied on profile creation',
+          },
+        });
+      }
+
+      return profile;
+    } catch (err: any) {
+      const existing = await this.prisma.profile.findFirst({
+        where: { id: dto.userId, tenantId },
+      });
+      if (existing) {
+        return existing;
+      }
+      throw err;
+    }
   }
 }

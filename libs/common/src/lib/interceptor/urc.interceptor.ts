@@ -65,7 +65,40 @@ export class UrcInterceptor implements NestInterceptor {
             tenantId: tenantId ? String(tenantId) : undefined,
           },
           () => {
-            next.handle().subscribe(subscriber);
+            const method = request.method;
+            const url = request.url;
+            const serviceName = process.env['SERVICE_NAME'] || 'gateway-service';
+
+            next.handle().subscribe({
+              next: (val) => {
+                const response = context.switchToHttp().getResponse();
+                const statusCode = response?.statusCode || 200;
+
+                this.logger.customLog(
+                  'info',
+                  serviceName,
+                  'UrcInterceptor',
+                  `API hit: ${method} ${url} completed - Status: ${statusCode} - URC: req=${requestId}, ts=${timestamp}, tenant=${tenantId || 'N/A'}`
+                );
+
+                subscriber.next(val);
+              },
+              error: (err) => {
+                const statusCode = err?.status || err?.statusCode || 500;
+
+                this.logger.customLog(
+                  'error',
+                  serviceName,
+                  'UrcInterceptor',
+                  `API hit: ${method} ${url} failed - Status: ${statusCode} - URC: req=${requestId}, ts=${timestamp}, tenant=${tenantId || 'N/A'} - Error: ${err.message}`
+                );
+
+                subscriber.error(err);
+              },
+              complete: () => {
+                subscriber.complete();
+              },
+            });
           }
         );
       });

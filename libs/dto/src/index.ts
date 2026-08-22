@@ -2,6 +2,7 @@ export * from './lib/ingestion/event-ingest.dto';
 export * from './lib/ingestion/attribute-ingest.dto';
 export * from './lib/profile/consent-update.dto';
 export * from './lib/segmentation/segment-create.dto';
+export * from './lib/segmentation/segmentation-query.dto';
 export * from './lib/template/template-create.dto';
 export * from './lib/campaign/campaign-create.dto';
 export * from './lib/campaign/campaign-schedule.dto';

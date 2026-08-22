@@ -50,11 +50,13 @@ export const profileConfigSchema = Joi.object({
   DATABASE_URL: Joi.string().required(),
   INGESTION_SERVICE_URL: Joi.string().required(),
   INGESTION_SERVICE_TIMEOUT_MS: Joi.number().default(5000),
+  DEFAULT_CONSENT_STATUS: Joi.string().valid('opted_in', 'opted_out', 'bounced').default('opted_out'),
 });
 
 export const segmentationConfigSchema = Joi.object({
   ...baseConfigSchema,
   DATABASE_URL: Joi.string().required(),
+  PROFILE_SERVICE_URL: Joi.string().required(),
 });
 
 export const templateConfigSchema = Joi.object({
