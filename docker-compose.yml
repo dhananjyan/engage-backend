@@ -31,7 +31,7 @@ services:
       - JWT_SECRET=supersecretjwtkey123!
       - INTERNAL_API_KEY=staticinternalapikeysecret456!
       - REDIS_URL=redis://redis:6379
-      - API_KEY_MAPPING=clientkey123:c24b24cb-4d43-4e45-8120-ef82e44d3201,clientkeyabc:c24b24cb-4d43-4e45-8120-ef82e44d3202
+      - API_KEY_MAPPING=clientkey123:c24b24cb-4d43-4e45-8120-ef82e44d3201,clientkeyabc:0e1c856c-1f93-48d3-a405-6b3fc58ed72a
       - INGESTION_SERVICE_URL=http://ingestion-service:3001
       - PROFILE_SERVICE_URL=http://profile-service:3002
       - SEGMENTATION_SERVICE_URL=http://segmentation-service:3003

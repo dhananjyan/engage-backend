@@ -10,7 +10,7 @@ export class ProfileService {
     private readonly prisma: PrismaService,
     private readonly httpClient: HttpClientService,
     private readonly logger: CommonLogger,
-  ) {}
+  ) { }
 
   async listProfiles(tenantId: string, query: ListUsersQueryDto) {
     this.logger.customLog(
@@ -58,7 +58,7 @@ export class ProfileService {
     );
 
     const profile = await this.prisma.profile.findFirst({
-      where: { id: userId, tenantId },
+      where: { externalUserId: userId, tenantId },
     });
 
     if (!profile) {
@@ -174,7 +174,6 @@ export class ProfileService {
     try {
       const profile = await this.prisma.profile.create({
         data: {
-          id: dto.userId,
           tenantId,
           externalUserId: dto.externalUserId,
           email: dto.email || null,

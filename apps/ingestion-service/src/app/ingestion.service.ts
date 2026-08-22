@@ -23,7 +23,7 @@ export class IngestionService {
       throw new PayloadTooLargeException(`Payload size limit exceeded: Maximum allowed is ${limitBytes} bytes`);
     }
 
-    await this.ensureProfileExists(tenantId, dto.userId);
+    // await this.ensureProfileExists(tenantId, dto.userId);
 
     this.logger.customLog(
       'info',
@@ -101,7 +101,7 @@ export class IngestionService {
         const email = initialAttributes?.email || null;
         const name = initialAttributes?.name || null;
         const plan = initialAttributes?.plan || null;
-        const externalUserId = initialAttributes?.externalUserId || userId;
+        const externalUserId = userId;
 
         const attributes: Record<string, any> = { ...initialAttributes };
         delete attributes.email;

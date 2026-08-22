@@ -7,7 +7,7 @@ export class CommonLogger implements LoggerService {
   constructor(
     private readonly contextStore: RequestContextStore,
     @Optional() private readonly pinoLogger?: PinoLogger,
-  ) {}
+  ) { }
 
   log(message: any, ...optionalParams: any[]) {
     this.writeLog('info', message, optionalParams);
@@ -59,14 +59,14 @@ export class CommonLogger implements LoggerService {
         this.pinoLogger.info(payload);
       }
     } else {
-      console.log(JSON.stringify(payload));
+      console.log((payload));
     }
   }
 
   private writeLog(level: string, message: any, optionalParams: any[]) {
     const context = this.contextStore.get();
     const serviceName = process.env['SERVICE_NAME'] || 'unknown-service';
-    
+
     let classMethod = 'App';
     let meta: any = {};
 
@@ -95,7 +95,7 @@ export class CommonLogger implements LoggerService {
     if (this.pinoLogger) {
       this.pinoLogger[level === 'trace' ? 'trace' : level === 'info' ? 'info' : level === 'warn' ? 'warn' : level === 'debug' ? 'debug' : 'error'](payload);
     } else {
-      console.log(JSON.stringify(payload));
+      console.log((payload));
     }
   }
 
