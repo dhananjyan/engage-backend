@@ -14,7 +14,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { IngestionService } from './ingestion.service';
-import { EventIngestDto, AttributeIngestDto } from '@engage-backend/dto';
+import { EventIngestDto, AttributeIngestDto, EvaluateSegmentDto } from '@engage-backend/dto';
 import { TenantGuard, InternalAuthGuard } from '@engage-backend/common';
 
 @Controller('engage/ingestion/v1')
@@ -67,5 +67,11 @@ export class IngestionController {
     const pageNum = Number(page) || 1;
     const limitNum = Number(limit) || 20;
     return this.ingestionService.getEvents(req.tenantId, userId, pageNum, limitNum);
+  }
+
+  @Post('segments/evaluate')
+  @UseGuards(InternalAuthGuard)
+  async evaluateSegment(@Req() req: any, @Body() dto: EvaluateSegmentDto) {
+    return this.ingestionService.evaluateSegment(req.tenantId, dto);
   }
 }

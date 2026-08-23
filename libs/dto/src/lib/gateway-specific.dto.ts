@@ -49,8 +49,8 @@ export class ListUsersQueryDto {
 }
 
 export class UserIdParamDto {
-  @ApiProperty({ description: 'The unique profile user UUID', example: '549b4787-2dc4-4be7-862b-c7320bc55151', required: true })
-  @IsUUID()
+  @ApiProperty({ description: 'The unique profile user external identifier', example: 'ext-user-123', required: true })
+  @IsString()
   @IsNotEmpty()
   userId!: string;
 }

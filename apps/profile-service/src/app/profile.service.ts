@@ -48,21 +48,21 @@ export class ProfileService {
     }));
   }
 
-  async getProfile(tenantId: string, userId: string) {
+  async getProfile(tenantId: string, externalUserId: string) {
     this.logger.customLog(
       'info',
       'profile-service',
       'ProfileService.getProfile',
-      `Fetching detailed profile: ${userId}`,
+      `Fetching detailed profile: ${externalUserId}`,
       { tenantId }
     );
 
     const profile = await this.prisma.profile.findFirst({
-      where: { externalUserId: userId, tenantId },
+      where: { externalUserId, tenantId },
     });
 
     if (!profile) {
-      throw new NotFoundException(`Profile with ID ${userId} not found`);
+      throw new NotFoundException(`Profile with externalUserId ${externalUserId} not found`);
     }
 
     let events = [];
@@ -70,7 +70,7 @@ export class ProfileService {
 
     try {
       const ingestionBaseUrl = process.env.INGESTION_SERVICE_URL || 'http://localhost:3001';
-      const ingestionUrl = `${ingestionBaseUrl}/engage/ingestion/v1/events?userId=${userId}`;
+      const ingestionUrl = `${ingestionBaseUrl}/engage/ingestion/v1/events?userId=${externalUserId}`;
       const timeoutMs = Number(process.env.INGESTION_SERVICE_TIMEOUT_MS) || 5000;
 
       this.logger.customLog(
@@ -78,7 +78,7 @@ export class ProfileService {
         'profile-service',
         'ProfileService.getProfile',
         `Calling ingestion-service: ${ingestionUrl} (timeout: ${timeoutMs}ms)`,
-        { tenantId, userId }
+        { tenantId, userId: externalUserId }
       );
 
       const res = await firstValueFrom(
@@ -91,7 +91,7 @@ export class ProfileService {
         'profile-service',
         'ProfileService.getProfile',
         `Failed to retrieve events from ingestion-service: ${err.message}`,
-        { tenantId, userId }
+        { tenantId, userId: externalUserId }
       );
 
       errorMetadata = {
@@ -110,14 +110,22 @@ export class ProfileService {
     };
   }
 
-  async updateConsent(tenantId: string, userId: string, dto: UpdateConsentDto) {
+  async updateConsent(tenantId: string, externalUserId: string, dto: UpdateConsentDto) {
     this.logger.customLog(
       'info',
       'profile-service',
       'ProfileService.updateConsent',
-      `Updating channel consent for user: ${userId} (${dto.channel} -> ${dto.status})`,
+      `Updating channel consent for user: ${externalUserId} (${dto.channel} -> ${dto.status})`,
       { tenantId }
     );
+
+    const profile = await this.prisma.profile.findFirst({
+      where: { externalUserId, tenantId },
+    });
+    if (!profile) {
+      throw new NotFoundException(`Profile with externalUserId ${externalUserId} not found`);
+    }
+    const userId = profile.id;
 
     return this.prisma.consent.upsert({
       where: {
@@ -141,14 +149,22 @@ export class ProfileService {
     });
   }
 
-  async getConsent(tenantId: string, userId: string, channel?: string) {
+  async getConsent(tenantId: string, externalUserId: string, channel?: string) {
     this.logger.customLog(
       'info',
       'profile-service',
       'ProfileService.getConsent',
-      `Fetching consent details for user: ${userId}${channel ? ` (channel: ${channel})` : ''}`,
+      `Fetching consent details for user: ${externalUserId}${channel ? ` (channel: ${channel})` : ''}`,
       { tenantId }
     );
+
+    const profile = await this.prisma.profile.findFirst({
+      where: { externalUserId, tenantId },
+    });
+    if (!profile) {
+      throw new NotFoundException(`Profile with externalUserId ${externalUserId} not found`);
+    }
+    const userId = profile.id;
 
     if (channel) {
       const record = await this.prisma.consent.findFirst({

@@ -6,6 +6,7 @@ import { segmentationConfigSchema, validateConfig } from '@engage-backend/config
 import { PrismaService } from './prisma.service';
 import { SegmentationService } from './segmentation.service';
 import { SegmentationController } from './segmentation.controller';
+import { IngestionQueryClient } from './ingestion-query.client';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { SegmentationController } from './segmentation.controller';
   providers: [
     PrismaService,
     SegmentationService,
+    IngestionQueryClient,
     {
       provide: APP_INTERCEPTOR,
       useClass: UrcInterceptor,

@@ -24,6 +24,7 @@ model Event {
   @@index([tenantId])
   @@index([tenantId, userId])
   @@index([tenantId, occurredAt])
+  @@index([tenantId, eventName, occurredAt])
   @@map("events")
 }
 
@@ -40,6 +41,7 @@ model Attribute {
   @@unique([tenantId, userId, key])
   @@index([tenantId])
   @@index([tenantId, userId])
+  @@index([tenantId, key, value])
   @@map("attributes")
 }
 

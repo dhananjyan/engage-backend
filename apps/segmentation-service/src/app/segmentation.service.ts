@@ -1,8 +1,8 @@
-import { Injectable, NotFoundException, BadRequestException, InternalServerErrorException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from './prisma.service';
 import { SegmentCreateDto, ListSegmentsQueryDto, ListMembersQueryDto } from '@engage-backend/dto';
-import { HttpClientService, CommonLogger } from '@engage-backend/common';
-import { firstValueFrom } from 'rxjs';
+import { CommonLogger } from '@engage-backend/common';
+import { IngestionQueryClient } from './ingestion-query.client';
 
 export function validateFilterDefinition(node: any, depth = 0, context = { leaves: 0 }, path = '$') {
   if (depth > 5) {
@@ -13,6 +13,7 @@ export function validateFilterDefinition(node: any, depth = 0, context = { leave
     throw new BadRequestException(`Invalid node at ${path}: must be an object`);
   }
 
+  // Check logical node condition
   if ('condition' in node) {
     if (node.condition !== 'AND' && node.condition !== 'OR') {
       throw new BadRequestException(
@@ -26,7 +27,7 @@ export function validateFilterDefinition(node: any, depth = 0, context = { leave
     }
     if (node.rules.length === 0) {
       throw new BadRequestException(
-        `Empty rules array at ${path}: rules cannot be empty`
+        `Empty rules array at ${path}: rules must contain at least 1 element`
       );
     }
     node.rules.forEach((rule: any, index: number) => {
@@ -41,109 +42,134 @@ export function validateFilterDefinition(node: any, depth = 0, context = { leave
     throw new BadRequestException(`Filter definition exceeds maximum allowed leaf conditions limit of 50`);
   }
 
-  const requiredKeys = ['field', 'operator', 'value'];
-  for (const key of requiredKeys) {
-    if (!(key in node)) {
+  if (!('type' in node)) {
+    throw new BadRequestException(`Missing required key 'type' at leaf condition ${path}`);
+  }
+
+  const { type } = node;
+
+  if (type === 'attribute') {
+    const requiredKeys = ['field', 'operator', 'value'];
+    for (const key of requiredKeys) {
+      if (!(key in node)) {
+        throw new BadRequestException(
+          `Missing required key '${key}' at attribute leaf condition ${path}`
+        );
+      }
+    }
+
+    const { field, operator, value } = node;
+    if (typeof field !== 'string' || field.trim() === '') {
       throw new BadRequestException(
-        `Missing required key '${key}' at leaf condition ${path}`
+        `Invalid field '${field}' at ${path}: must be a non-empty string`
       );
     }
-  }
 
-  const { field, operator, value } = node;
-  if (typeof field !== 'string' || field.trim() === '') {
-    throw new BadRequestException(
-      `Invalid field '${field}' at ${path}: must be a non-empty string`
-    );
-  }
-
-  const allowedOperators = ['equals', 'not_equals', 'contains', 'greater_than', 'less_than'];
-  if (!allowedOperators.includes(operator)) {
-    throw new BadRequestException(
-      `Invalid operator '${operator}' at ${path}: must be one of ${allowedOperators.join(', ')}`
-    );
-  }
-
-  if (value === null || value === undefined) {
-    throw new BadRequestException(
-      `Invalid value at ${path}: value cannot be null or undefined`
-    );
-  }
-
-  // Operator/value type coherence validation
-  if (operator === 'greater_than' || operator === 'less_than') {
-    if (typeof value !== 'number') {
+    const allowedOperators = ['equals', 'not_equals', 'contains', 'greater_than', 'less_than'];
+    if (!allowedOperators.includes(operator)) {
       throw new BadRequestException(
-        `Type mismatch at ${path}: operator '${operator}' requires a number value, but got ${typeof value}`
+        `Invalid operator '${operator}' at ${path}: must be one of ${allowedOperators.join(', ')}`
       );
     }
-  } else if (operator === 'contains') {
-    if (typeof value !== 'string') {
+
+    if (value === null || value === undefined) {
       throw new BadRequestException(
-        `Type mismatch at ${path}: operator 'contains' requires a string value, but got ${typeof value}`
+        `Invalid value at ${path}: value cannot be null or undefined`
       );
+    }
+
+    // Operator/value type coherence validation
+    if (operator === 'greater_than' || operator === 'less_than') {
+      if (typeof value !== 'number') {
+        throw new BadRequestException(
+          `Type mismatch at ${path}: operator '${operator}' requires a number value, but got ${typeof value}`
+        );
+      }
+    } else if (operator === 'contains') {
+      if (typeof value !== 'string') {
+        throw new BadRequestException(
+          `Type mismatch at ${path}: operator 'contains' requires a string value, but got ${typeof value}`
+        );
+      }
+    } else {
+      // equals or not_equals
+      const valType = typeof value;
+      if (valType !== 'string' && valType !== 'number' && valType !== 'boolean') {
+        throw new BadRequestException(
+          `Type mismatch at ${path}: operator '${operator}' requires string, number, or boolean value`
+        );
+      }
+    }
+  } else if (type === 'event') {
+    const requiredKeys = ['eventName', 'withinDays'];
+    for (const key of requiredKeys) {
+      if (!(key in node)) {
+        throw new BadRequestException(
+          `Missing required key '${key}' at event leaf condition ${path}`
+        );
+      }
+    }
+
+    const { eventName, withinDays, propertyFilters } = node;
+    if (typeof eventName !== 'string' || eventName.trim() === '') {
+      throw new BadRequestException(
+        `Invalid eventName '${eventName}' at ${path}: must be a non-empty string`
+      );
+    }
+
+    if (typeof withinDays !== 'number' || withinDays <= 0 || !Number.isInteger(withinDays)) {
+      throw new BadRequestException(
+        `Invalid withinDays '${withinDays}' at ${path}: must be a positive integer`
+      );
+    }
+
+    if (propertyFilters !== undefined) {
+      if (!Array.isArray(propertyFilters)) {
+        throw new BadRequestException(
+          `Invalid propertyFilters at ${path}: must be an array`
+        );
+      }
+      propertyFilters.forEach((filter, index) => {
+        if (!filter || typeof filter !== 'object') {
+          throw new BadRequestException(
+            `Invalid property filter at ${path}.propertyFilters[${index}]: must be an object`
+          );
+        }
+        const propKeys = ['property', 'operator', 'value'];
+        for (const key of propKeys) {
+          if (!(key in filter)) {
+            throw new BadRequestException(
+              `Missing required key '${key}' at property filter ${path}.propertyFilters[${index}]`
+            );
+          }
+        }
+        if (typeof filter.property !== 'string' || filter.property.trim() === '') {
+          throw new BadRequestException(
+            `Invalid property at ${path}.propertyFilters[${index}]: must be a non-empty string`
+          );
+        }
+        if (typeof filter.operator !== 'string' || filter.operator.trim() === '') {
+          throw new BadRequestException(
+            `Invalid operator at ${path}.propertyFilters[${index}]: must be a non-empty string`
+          );
+        }
+        if (filter.value === null || filter.value === undefined) {
+          throw new BadRequestException(
+            `Invalid value at ${path}.propertyFilters[${index}]: value cannot be null or undefined`
+          );
+        }
+      });
     }
   } else {
-    // equals or not_equals
-    const type = typeof value;
-    if (type !== 'string' && type !== 'number' && type !== 'boolean') {
-      throw new BadRequestException(
-        `Type mismatch at ${path}: operator '${operator}' requires string, number, or boolean value`
-      );
-    }
-  }
-}
-
-export function evaluateRuleTree(profile: any, node: any): boolean {
-  if (!node) return true;
-
-  if (node.condition === 'AND') {
-    if (!Array.isArray(node.rules)) return true;
-    return node.rules.every((rule: any) => evaluateRuleTree(profile, rule));
-  }
-
-  if (node.condition === 'OR') {
-    if (!Array.isArray(node.rules)) return true;
-    return node.rules.some((rule: any) => evaluateRuleTree(profile, rule));
-  }
-
-  const { field, operator, value } = node;
-  if (!field) return true;
-
-  const fieldValue = field.split('.').reduce((obj: any, key: string) => {
-    return obj && obj[key] !== undefined ? obj[key] : undefined;
-  }, profile);
-
-  if (fieldValue === undefined || fieldValue === null) {
-    return false;
-  }
-
-  const strFieldValue = String(fieldValue).toLowerCase();
-  const strValue = String(value).toLowerCase();
-
-  switch (operator) {
-    case 'equals':
-      return strFieldValue === strValue;
-    case 'not_equals':
-      return strFieldValue !== strValue;
-    case 'contains':
-      return strFieldValue.includes(strValue);
-    case 'greater_than':
-      return Number(fieldValue) > Number(value);
-    case 'less_than':
-      return Number(fieldValue) < Number(value);
-    default:
-      return false;
+    throw new BadRequestException(`Invalid type '${type}' at ${path}: must be 'attribute' or 'event'`);
   }
 }
 
 @Injectable()
 export class SegmentationService {
-  private readonly cache = new Map<string, { value: string[]; expiresAt: number }>();
-
   constructor(
     private readonly prisma: PrismaService,
-    private readonly httpClient: HttpClientService,
+    private readonly ingestionClient: IngestionQueryClient,
     private readonly logger: CommonLogger,
   ) {}
 
@@ -215,99 +241,34 @@ export class SegmentationService {
       'info',
       'segmentation-service',
       'SegmentationService.getSegmentMembers',
-      `Evaluating segment members: ${id}`,
+      `Forwarding segment members evaluation: ${id}`,
       { tenantId }
     );
-
-    const page = query.page || 1;
-    let limit = query.limit || 20;
-    limit = Math.min(limit, 100);
-    const skip = (page - 1) * limit;
-
-    const cacheKey = `${tenantId}:${id}:${page}:${limit}`;
-    const cached = this.cache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
-      this.logger.customLog(
-        'info',
-        'segmentation-service',
-        'SegmentationService.getSegmentMembers',
-        `Cache hit for segment members: ${id}`,
-        { tenantId }
-      );
-      return cached.value;
-    }
 
     const segment = await this.getSegment(tenantId, id);
 
-    let pageNum = 1;
-    const fetchLimit = 100;
-    let hasMore = true;
-    const allProfiles: any[] = [];
-    const maxProfiles = 10000;
+    try {
+      const response = await this.ingestionClient.evaluateFilter(
+        segment.filterDefinition as Record<string, any>,
+        query.page,
+        query.limit
+      );
 
-    const profileBaseUrl = process.env.PROFILE_SERVICE_URL || 'http://localhost:3002';
+      // Update segment lastEvaluatedAt field only on success
+      await this.prisma.segment.update({
+        where: { id },
+        data: { lastEvaluatedAt: new Date() },
+      });
 
-    while (hasMore) {
-      const url = `${profileBaseUrl}/engage/profile/v1/users?page=${pageNum}&limit=${fetchLimit}`;
-      
-      let res: any;
-      try {
-        res = await firstValueFrom(
-          this.httpClient.get(url, { timeout: 5000 })
-        );
-      } catch (err: any) {
-        this.logger.customLog(
-          'error',
-          'segmentation-service',
-          'SegmentationService.getSegmentMembers',
-          `Failed to retrieve profiles from profile-service: ${err.message}`
-        );
-        throw new InternalServerErrorException(`Profile service unavailable or timed out: ${err.message}`);
-      }
-
-      const profilesPage = res.data || [];
-      allProfiles.push(...profilesPage);
-
-      if (allProfiles.length > maxProfiles) {
-        throw new InternalServerErrorException(
-          `Tenant profile count exceeds maximum supported size for local evaluation (${maxProfiles}).`
-        );
-      }
-
-      if (profilesPage.length < fetchLimit) {
-        hasMore = false;
-      } else {
-        pageNum++;
-      }
+      return response.userIds;
+    } catch (err: any) {
+      this.logger.customLog(
+        'error',
+        'segmentation-service',
+        'SegmentationService.getSegmentMembers',
+        `Downstream evaluation failed: ${err.message}`
+      );
+      throw new ServiceUnavailableException('membership evaluation is not yet available');
     }
-
-    // Filter profiles using evaluateRuleTree
-    const matchedProfileIds = allProfiles
-      .filter((profile) => evaluateRuleTree(profile, segment.filterDefinition))
-      .map((profile) => profile.id);
-
-    // Update segment lastEvaluatedAt field
-    await this.prisma.segment.update({
-      where: { id },
-      data: { lastEvaluatedAt: new Date() },
-    });
-
-    const paginatedIds = matchedProfileIds.slice(skip, skip + limit);
-
-    // Save to short-lived cache (5s TTL)
-    this.cache.set(cacheKey, {
-      value: paginatedIds,
-      expiresAt: Date.now() + 5000,
-    });
-
-    this.logger.customLog(
-      'info',
-      'segmentation-service',
-      'SegmentationService.getSegmentMembers',
-      `Segment ${id} resolved to ${paginatedIds.length} members out of ${matchedProfileIds.length} total matches`,
-      { tenantId }
-    );
-
-    return paginatedIds;
   }
 }

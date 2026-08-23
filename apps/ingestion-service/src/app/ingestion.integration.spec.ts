@@ -345,4 +345,213 @@ describe('Ingestion Service Integration Tests', () => {
       });
     });
   });
+
+  describe('evaluateSegment - Database Integration Tests', () => {
+    let realPrisma: PrismaService;
+    let realService: IngestionService;
+
+    const mockTenantA = '11111111-1111-1111-1111-111111111111';
+    const mockTenantB = '88888888-8888-8888-8888-888888888888';
+
+    const userA = '22222222-2222-2222-2222-22222222222a';
+    const userB = '22222222-2222-2222-2222-22222222222b';
+    const userC = '22222222-2222-2222-2222-22222222222c';
+    const userD = '22222222-2222-2222-2222-22222222222d';
+
+    beforeAll(async () => {
+      realPrisma = new PrismaService();
+      await realPrisma.$connect();
+      realService = new IngestionService(
+        realPrisma,
+        contextStore,
+        loggerMock,
+        httpClientMock,
+        csvQueueMock
+      );
+    });
+
+    afterAll(async () => {
+      await realPrisma.event.deleteMany({
+        where: { tenantId: { in: [mockTenantA, mockTenantB] } },
+      });
+      await realPrisma.attribute.deleteMany({
+        where: { tenantId: { in: [mockTenantA, mockTenantB] } },
+      });
+      await realPrisma.$disconnect();
+    });
+
+    beforeEach(async () => {
+      await realPrisma.event.deleteMany({
+        where: { tenantId: { in: [mockTenantA, mockTenantB] } },
+      });
+      await realPrisma.attribute.deleteMany({
+        where: { tenantId: { in: [mockTenantA, mockTenantB] } },
+      });
+
+      // Seed attributes
+      // User A (Gold, Alice, age 25)
+      await realPrisma.attribute.createMany({
+        data: [
+          { tenantId: mockTenantA, userId: userA, key: 'plan', value: 'gold' },
+          { tenantId: mockTenantA, userId: userA, key: 'name', value: 'Alice' },
+          { tenantId: mockTenantA, userId: userA, key: 'age', value: '25' },
+        ],
+      });
+      // User B (Premium, Bob, age 40)
+      await realPrisma.attribute.createMany({
+        data: [
+          { tenantId: mockTenantA, userId: userB, key: 'plan', value: 'premium' },
+          { tenantId: mockTenantA, userId: userB, key: 'name', value: 'Bob' },
+          { tenantId: mockTenantA, userId: userB, key: 'age', value: '40' },
+        ],
+      });
+      // User C (Gold, Charlie, age 35)
+      await realPrisma.attribute.createMany({
+        data: [
+          { tenantId: mockTenantA, userId: userC, key: 'plan', value: 'gold' },
+          { tenantId: mockTenantA, userId: userC, key: 'name', value: 'Charlie' },
+          { tenantId: mockTenantA, userId: userC, key: 'age', value: '35' },
+        ],
+      });
+      // User D (Gold, David, age 25 - Tenant B)
+      await realPrisma.attribute.createMany({
+        data: [
+          { tenantId: mockTenantB, userId: userD, key: 'plan', value: 'gold' },
+          { tenantId: mockTenantB, userId: userD, key: 'name', value: 'David' },
+          { tenantId: mockTenantB, userId: userD, key: 'age', value: '25' },
+        ],
+      });
+
+      // Seed events
+      // User A: purchase 5 days ago, amount: 120
+      await realPrisma.event.create({
+        data: {
+          tenantId: mockTenantA,
+          userId: userA,
+          eventName: 'purchase',
+          source: 'api',
+          occurredAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000),
+          properties: { amount: 120 },
+        },
+      });
+      // User B: purchase 40 days ago, amount: 150
+      await realPrisma.event.create({
+        data: {
+          tenantId: mockTenantA,
+          userId: userB,
+          eventName: 'purchase',
+          source: 'api',
+          occurredAt: new Date(Date.now() - 40 * 24 * 60 * 60 * 1000),
+          properties: { amount: 150 },
+        },
+      });
+      // User C: click 2 days ago, button: login
+      await realPrisma.event.create({
+        data: {
+          tenantId: mockTenantA,
+          userId: userC,
+          eventName: 'click',
+          source: 'api',
+          occurredAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+          properties: { target: 'login' },
+        },
+      });
+      // User D: purchase 5 days ago, amount: 120 (Tenant B)
+      await realPrisma.event.create({
+        data: {
+          tenantId: mockTenantB,
+          userId: userD,
+          eventName: 'purchase',
+          source: 'api',
+          occurredAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000),
+          properties: { amount: 120 },
+        },
+      });
+    });
+
+    it('should evaluate attribute-only tree matching exact user IDs', async () => {
+      const tree = {
+        type: 'attribute',
+        field: 'plan',
+        operator: 'equals',
+        value: 'gold',
+      };
+
+      const result = await realService.evaluateSegment(mockTenantA, { filterDefinition: tree });
+      expect(result.userIds.sort()).toEqual([userA, userC].sort());
+      expect(result.totalMatched).toBe(2);
+    });
+
+    it('should evaluate event-only tree matching exact user IDs', async () => {
+      const tree = {
+        type: 'event',
+        eventName: 'purchase',
+        withinDays: 30,
+      };
+
+      const result = await realService.evaluateSegment(mockTenantA, { filterDefinition: tree });
+      expect(result.userIds).toEqual([userA]);
+      expect(result.totalMatched).toBe(1);
+    });
+
+    it('should evaluate mixed AND/OR tree matching exact user IDs', async () => {
+      // AND( plan = 'gold', OR( age > 30, purchase in last 10 days ) )
+      const tree = {
+        condition: 'AND',
+        rules: [
+          { type: 'attribute', field: 'plan', operator: 'equals', value: 'gold' },
+          {
+            condition: 'OR',
+            rules: [
+              { type: 'attribute', field: 'age', operator: 'greater_than', value: 30 },
+              { type: 'event', eventName: 'purchase', withinDays: 10 },
+            ],
+          },
+        ],
+      };
+
+      const result = await realService.evaluateSegment(mockTenantA, { filterDefinition: tree });
+      expect(result.userIds.sort()).toEqual([userA, userC].sort());
+      expect(result.totalMatched).toBe(2);
+    });
+
+    it('should enforce tenant isolation (users from tenant A are never matched on tenant B queries)', async () => {
+      const tree = {
+        type: 'attribute',
+        field: 'plan',
+        operator: 'equals',
+        value: 'gold',
+      };
+
+      const result = await realService.evaluateSegment(mockTenantB, { filterDefinition: tree });
+      expect(result.userIds).toEqual([userD]);
+      expect(result.totalMatched).toBe(1);
+    });
+
+    it('should reject filter tree exceeding depth cap of 5', async () => {
+      const buildDeepTree = (depth: number): any => {
+        if (depth === 0) return { type: 'attribute', field: 'plan', operator: 'equals', value: 'gold' };
+        return { condition: 'AND', rules: [buildDeepTree(depth - 1)] };
+      };
+
+      const invalidTree = buildDeepTree(6);
+      await expect(
+        realService.evaluateSegment(mockTenantA, { filterDefinition: invalidTree })
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should reject filter tree exceeding leaf cap of 50', async () => {
+      const rules = Array.from({ length: 51 }, () => ({
+        type: 'attribute',
+        field: 'plan',
+        operator: 'equals',
+        value: 'gold',
+      }));
+      const invalidTree = { condition: 'OR', rules };
+
+      await expect(
+        realService.evaluateSegment(mockTenantA, { filterDefinition: invalidTree })
+      ).rejects.toThrow(BadRequestException);
+    });
+  });
 });

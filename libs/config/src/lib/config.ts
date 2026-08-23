@@ -56,7 +56,7 @@ export const profileConfigSchema = Joi.object({
 export const segmentationConfigSchema = Joi.object({
   ...baseConfigSchema,
   DATABASE_URL: Joi.string().required(),
-  PROFILE_SERVICE_URL: Joi.string().required(),
+  INGESTION_SERVICE_URL: Joi.string().required(),
 });
 
 export const templateConfigSchema = Joi.object({

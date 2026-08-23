@@ -139,7 +139,7 @@ describe('Profile Service Integration Tests', () => {
 
   describe('getProfile - Synchronous Ingestion Integration & Degradation', () => {
     it('should fetch profile details and merge historical event logs on happy path', async () => {
-      const mockProfile = { id: mockUserId, tenantId: mockTenantId, email: 'test@example.com', attributes: { key: 'val' } };
+      const mockProfile = { id: mockUserId, externalUserId: mockUserId, tenantId: mockTenantId, email: 'test@example.com', attributes: { key: 'val' } };
       prismaMock.profile.findFirst.mockResolvedValue(mockProfile);
 
       const mockEvents = [{ id: 'evt-1', type: 'page_view' }];
@@ -148,7 +148,7 @@ describe('Profile Service Integration Tests', () => {
       const result = await controller.getUser({ tenantId: mockTenantId }, { userId: mockUserId });
 
       expect(prismaMock.profile.findFirst).toHaveBeenCalledWith({
-        where: { id: mockUserId, tenantId: mockTenantId },
+        where: { externalUserId: mockUserId, tenantId: mockTenantId },
       });
       expect(httpClientMock.get).toHaveBeenCalledWith(
         `http://localhost:3001/engage/ingestion/v1/events?userId=${mockUserId}`,
@@ -161,7 +161,7 @@ describe('Profile Service Integration Tests', () => {
     });
 
     it('should degrade gracefully, return 0 events, and report a programmatic code error metadata block if the sync call fails', async () => {
-      const mockProfile = { id: mockUserId, tenantId: mockTenantId, email: 'test@example.com', attributes: null };
+      const mockProfile = { id: mockUserId, externalUserId: mockUserId, tenantId: mockTenantId, email: 'test@example.com', attributes: null };
       prismaMock.profile.findFirst.mockResolvedValue(mockProfile);
 
       httpClientMock.get.mockReturnValue(throwError(() => new Error('Connection timeout')));
@@ -170,6 +170,7 @@ describe('Profile Service Integration Tests', () => {
 
       expect(result).toEqual({
         id: mockUserId,
+        externalUserId: mockUserId,
         tenantId: mockTenantId,
         email: 'test@example.com',
         attributes: {},
@@ -209,6 +210,7 @@ describe('Profile Service Integration Tests', () => {
         updatedReason: 'User clicked subscribe on web form',
       };
 
+      prismaMock.profile.findFirst.mockResolvedValue({ id: mockUserId, externalUserId: mockUserId, tenantId: mockTenantId });
       prismaMock.consent.upsert.mockResolvedValue({
         userId: mockUserId,
         channel: dto.channel,
@@ -218,6 +220,9 @@ describe('Profile Service Integration Tests', () => {
 
       const result = await controller.updateConsent({ tenantId: mockTenantId }, { userId: mockUserId }, dto);
 
+      expect(prismaMock.profile.findFirst).toHaveBeenCalledWith({
+        where: { externalUserId: mockUserId, tenantId: mockTenantId },
+      });
       expect(prismaMock.consent.upsert).toHaveBeenCalledWith({
         where: {
           tenantId_userId_channel: {
@@ -248,10 +253,14 @@ describe('Profile Service Integration Tests', () => {
         { channel: 'email', status: 'opted_in' },
         { channel: 'push', status: 'opted_out' },
       ];
+      prismaMock.profile.findFirst.mockResolvedValue({ id: mockUserId, externalUserId: mockUserId, tenantId: mockTenantId });
       prismaMock.consent.findMany.mockResolvedValue(allConsents);
 
       const result = await controller.getConsentInternal({ tenantId: mockTenantId }, { userId: mockUserId });
 
+      expect(prismaMock.profile.findFirst).toHaveBeenCalledWith({
+        where: { externalUserId: mockUserId, tenantId: mockTenantId },
+      });
       expect(prismaMock.consent.findMany).toHaveBeenCalledWith({
         where: { tenantId: mockTenantId, userId: mockUserId },
       });
@@ -260,10 +269,14 @@ describe('Profile Service Integration Tests', () => {
 
     it('should fetch only targeted channel record wrapped as a single-element list when channel parameter is supplied', async () => {
       const targetedConsent = { channel: 'push', status: 'opted_out' };
+      prismaMock.profile.findFirst.mockResolvedValue({ id: mockUserId, externalUserId: mockUserId, tenantId: mockTenantId });
       prismaMock.consent.findFirst.mockResolvedValue(targetedConsent);
 
       const result = await controller.getConsentInternal({ tenantId: mockTenantId }, { userId: mockUserId }, 'push');
 
+      expect(prismaMock.profile.findFirst).toHaveBeenCalledWith({
+        where: { externalUserId: mockUserId, tenantId: mockTenantId },
+      });
       expect(prismaMock.consent.findFirst).toHaveBeenCalledWith({
         where: { tenantId: mockTenantId, userId: mockUserId, channel: 'push' },
       });
@@ -271,6 +284,7 @@ describe('Profile Service Integration Tests', () => {
     });
 
     it('should return an empty array if the requested channel record is missing', async () => {
+      prismaMock.profile.findFirst.mockResolvedValue({ id: mockUserId, externalUserId: mockUserId, tenantId: mockTenantId });
       prismaMock.consent.findFirst.mockResolvedValue(null);
 
       const result = await controller.getConsentInternal({ tenantId: mockTenantId }, { userId: mockUserId }, 'sms');
