@@ -55,4 +55,26 @@ export class TemplateProxyService {
     );
     return firstValueFrom(this.httpClient.get(url));
   }
+
+  async forwardSubmitTemplate(id: string): Promise<any> {
+    const url = `${this.configService.get<string>('TEMPLATE_SERVICE_URL')}/engage/template/v1/templates/${id}/submit`;
+    this.logger.customLog(
+      'info',
+      'gateway-service',
+      'TemplateProxyService.forwardSubmitTemplate',
+      `Forwarding submit template for ID ${id} to template-service`
+    );
+    return firstValueFrom(this.httpClient.post(url, {}));
+  }
+
+  async forwardGetDraft(id: string): Promise<any> {
+    const url = `${this.configService.get<string>('TEMPLATE_SERVICE_URL')}/engage/template/v1/templates/${id}/draft`;
+    this.logger.customLog(
+      'info',
+      'gateway-service',
+      'TemplateProxyService.forwardGetDraft',
+      `Forwarding template draft query for ID ${id} to template-service`
+    );
+    return firstValueFrom(this.httpClient.get(url));
+  }
 }

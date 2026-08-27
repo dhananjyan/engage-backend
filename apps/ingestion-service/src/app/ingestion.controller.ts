@@ -20,7 +20,7 @@ import { TenantGuard, InternalAuthGuard } from '@engage-backend/common';
 @Controller('engage/ingestion/v1')
 @UseGuards(TenantGuard)
 export class IngestionController {
-  constructor(private readonly ingestionService: IngestionService) {}
+  constructor(private readonly ingestionService: IngestionService) { }
 
   @Post('events')
   async ingestEvent(@Req() req: any, @Body() dto: EventIngestDto) {

@@ -13,7 +13,7 @@ export class UrcGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
     const headers = request.headers || {};
     const requestId = headers['x-request-id'];
-    const timestamp = headers['x-timestamp'];
+    const timestamp = headers['x-timestamp'] || new Date().toISOString();
 
     if (!requestId) {
       const serviceName = process.env['SERVICE_NAME'] || 'gateway-service';
@@ -27,21 +27,6 @@ export class UrcGuard implements CanActivate {
       throw new BadRequestException({
         statusCode: HttpStatus.BAD_REQUEST,
         message: 'Missing required header: x-request-id',
-      });
-    }
-
-    if (!timestamp) {
-      const serviceName = process.env['SERVICE_NAME'] || 'gateway-service';
-      this.logger.customLog(
-        'error',
-        serviceName,
-        'UrcGuard.canActivate',
-        'Missing required header: x-timestamp',
-        { headers }
-      );
-      throw new BadRequestException({
-        statusCode: HttpStatus.BAD_REQUEST,
-        message: 'Missing required header: x-timestamp',
       });
     }
 

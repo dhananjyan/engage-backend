@@ -1,6 +1,6 @@
-import { Controller, Post, Get, Put, Body, Param, UseGuards, Req, ParseIntPipe } from '@nestjs/common';
+import { Controller, Post, Get, Put, Body, Param, Query, UseGuards, Req, ParseIntPipe } from '@nestjs/common';
 import { TemplateService } from './template.service';
-import { TemplateCreateDto } from '@engage-backend/dto';
+import { TemplateCreateDto, ListTemplatesQueryDto, RenderVersionDto } from '@engage-backend/dto';
 import { TenantGuard, InternalAuthGuard } from '@engage-backend/common';
 
 @Controller('engage/template/v1')
@@ -14,8 +14,8 @@ export class TemplateController {
   }
 
   @Get('templates')
-  async listTemplates(@Req() req: any) {
-    return this.templateService.listTemplates(req.tenantId);
+  async listTemplates(@Req() req: any, @Query() query: ListTemplatesQueryDto) {
+    return this.templateService.listTemplates(req.tenantId, query);
   }
 
   @Get('templates/:id')
@@ -26,6 +26,16 @@ export class TemplateController {
   @Put('templates/:id')
   async updateTemplate(@Req() req: any, @Param('id') id: string, @Body() dto: TemplateCreateDto) {
     return this.templateService.updateTemplate(req.tenantId, id, dto);
+  }
+
+  @Post('templates/:id/submit')
+  async submitTemplate(@Req() req: any, @Param('id') id: string) {
+    return this.templateService.submitTemplate(req.tenantId, id);
+  }
+
+  @Get('templates/:id/draft')
+  async getDraft(@Req() req: any, @Param('id') id: string) {
+    return this.templateService.getDraft(req.tenantId, id);
   }
 
   @Get('templates/:id/versions')
@@ -41,5 +51,15 @@ export class TemplateController {
     @Param('versionNumber', ParseIntPipe) versionNumber: number,
   ) {
     return this.templateService.getVersion(req.tenantId, id, versionNumber);
+  }
+
+  @Post('versions/:versionId/render')
+  @UseGuards(InternalAuthGuard)
+  async renderVersion(
+    @Req() req: any,
+    @Param('versionId') versionId: string,
+    @Body() dto: RenderVersionDto,
+  ) {
+    return this.templateService.renderVersion(req.tenantId, versionId, dto);
   }
 }

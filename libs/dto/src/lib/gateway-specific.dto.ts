@@ -99,26 +99,6 @@ export class SegmentIdParamDto {
 export class CreateTemplateDto extends TemplateCreateDto {}
 export class UpdateTemplateDto extends TemplateCreateDto {}
 
-export class ListTemplatesQueryDto {
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  page?: number;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  limit?: number;
-}
-
-export class TemplateIdParamDto {
-  @IsUUID()
-  @IsNotEmpty()
-  id!: string;
-}
-
 // Campaign
 export class CreateCampaignDto extends CampaignCreateDto {}
 

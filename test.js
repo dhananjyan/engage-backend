@@ -14,8 +14,7 @@ const getDynamicHeaders = () => {
     const currentTimestamp = Math.floor(Date.now() / 1000).toString();
     return {
         ...COMMON_HEADERS,
-        'x-request-id': currentTimestamp,
-        'x-timestamp': currentTimestamp
+        'x-request-id': currentTimestamp
     };
 };
 

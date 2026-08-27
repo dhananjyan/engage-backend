@@ -31,7 +31,6 @@ async function bootstrap() {
     .addBearerAuth()
     .addApiKey({ type: 'apiKey', name: 'x-api-key', in: 'header' }, 'x-api-key')
     .addApiKey({ type: 'apiKey', name: 'x-request-id', in: 'header' }, 'x-request-id')
-    .addApiKey({ type: 'apiKey', name: 'x-timestamp', in: 'header' }, 'x-timestamp')
     .build();
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('engage/gateway/v1/docs', app, document);

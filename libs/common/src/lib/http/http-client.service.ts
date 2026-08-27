@@ -18,9 +18,6 @@ export class HttpClientService {
         if (context.requestId) {
           config.headers['x-request-id'] = context.requestId;
         }
-        if (context.timestamp) {
-          config.headers['x-timestamp'] = context.timestamp;
-        }
         if (context.tenantId) {
           config.headers['x-tenant-id'] = context.tenantId;
         }

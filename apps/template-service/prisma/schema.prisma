@@ -30,7 +30,8 @@ model TemplateVersion {
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
   
   templateId    String   @map("template_id") @db.Uuid
-  versionNumber Int      @map("version_number")
+  versionNumber Int?     @map("version_number")
+  status        String   @db.VarChar(20) // 'draft' | 'published'
   subject       String?  @db.VarChar(500)
   body          Json     @db.JsonB
   modifiedBy    String?  @map("modified_by") @db.Uuid

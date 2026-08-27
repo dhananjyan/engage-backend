@@ -62,6 +62,7 @@ export const segmentationConfigSchema = Joi.object({
 export const templateConfigSchema = Joi.object({
   ...baseConfigSchema,
   DATABASE_URL: Joi.string().required(),
+  ALLOWED_CHANNELS: Joi.string().default('email,push,sms,whatsapp,in_app'),
 });
 
 export const campaignConfigSchema = Joi.object({

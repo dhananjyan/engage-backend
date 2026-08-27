@@ -23,7 +23,7 @@ export class UrcInterceptor implements NestInterceptor {
     if (context.getType() === 'http') {
       const headers = request.headers || {};
       const requestId = headers['x-request-id'];
-      const timestamp = headers['x-timestamp'];
+      const timestamp = headers['x-timestamp'] || new Date().toISOString();
       const tenantId = headers['x-tenant-id'];
 
       if (!requestId) {
@@ -38,21 +38,6 @@ export class UrcInterceptor implements NestInterceptor {
         throw new BadRequestException({
           statusCode: HttpStatus.BAD_REQUEST,
           message: 'Missing required header: x-request-id',
-        });
-      }
-
-      if (!timestamp) {
-        const serviceName = process.env['SERVICE_NAME'] || 'gateway-service';
-        this.logger.customLog(
-          'error',
-          serviceName,
-          'UrcInterceptor.intercept',
-          'Missing required header: x-timestamp',
-          { headers }
-        );
-        throw new BadRequestException({
-          statusCode: HttpStatus.BAD_REQUEST,
-          message: 'Missing required header: x-timestamp',
         });
       }
 

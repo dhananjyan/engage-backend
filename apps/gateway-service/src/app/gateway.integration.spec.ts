@@ -182,23 +182,7 @@ describe('Gateway Service Isolation Integration Tests', () => {
       const mockContext = {
         switchToHttp: () => ({
           getRequest: () => ({
-            headers: {
-              'x-timestamp': new Date().toISOString(),
-            },
-          }),
-        }),
-      } as ExecutionContext;
-
-      expect(() => urcGuard.canActivate(mockContext)).toThrow(BadRequestException);
-    });
-
-    it('should reject requests missing x-timestamp with a 400', () => {
-      const mockContext = {
-        switchToHttp: () => ({
-          getRequest: () => ({
-            headers: {
-              'x-request-id': 'req-id-123',
-            },
+            headers: {},
           }),
         }),
       } as ExecutionContext;
@@ -207,13 +191,11 @@ describe('Gateway Service Isolation Integration Tests', () => {
     });
 
     it('should store values in RequestContextStore on successful check', () => {
-      const ts = new Date().toISOString();
       const mockContext = {
         switchToHttp: () => ({
           getRequest: () => ({
             headers: {
               'x-request-id': 'req-id-123',
-              'x-timestamp': ts,
             },
           }),
         }),
@@ -221,7 +203,7 @@ describe('Gateway Service Isolation Integration Tests', () => {
 
       expect(urcGuard.canActivate(mockContext)).toBe(true);
       expect(contextStore.getRequestId()).toBe('req-id-123');
-      expect(contextStore.getTimestamp()).toBe(ts);
+      expect(contextStore.getTimestamp()).toBeDefined();
     });
   });
 

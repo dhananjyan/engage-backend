@@ -171,7 +171,7 @@ export class SegmentationService {
     private readonly prisma: PrismaService,
     private readonly ingestionClient: IngestionQueryClient,
     private readonly logger: CommonLogger,
-  ) {}
+  ) { }
 
   async createSegment(tenantId: string, dto: SegmentCreateDto) {
     this.logger.customLog(
@@ -246,7 +246,7 @@ export class SegmentationService {
     );
 
     const segment = await this.getSegment(tenantId, id);
-
+    console.log('Evaluating segment members for segment:', segment?.filterDefinition);
     try {
       const response = await this.ingestionClient.evaluateFilter(
         segment.filterDefinition as Record<string, any>,
