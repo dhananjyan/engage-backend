@@ -39,6 +39,7 @@ describe('Ingestion Service Integration Tests', () => {
         create: jest.fn().mockImplementation((args) => Promise.resolve({ id: mockImportId, ...args.data })),
         update: jest.fn(),
         findFirst: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
       },
     };
 
@@ -222,6 +223,46 @@ describe('Ingestion Service Integration Tests', () => {
         orderBy: { occurredAt: 'desc' },
       });
     });
+
+    it('should fetch all tenant events when userId is omitted', async () => {
+      await controller.getEventsInternal({ tenantId: mockTenantId }, undefined, '1', '20');
+
+      expect(prismaMock.event.findMany).toHaveBeenCalledWith({
+        where: { tenantId: mockTenantId },
+        skip: 0,
+        take: 20,
+        orderBy: { occurredAt: 'desc' },
+      });
+    });
+  });
+
+  describe('List Import Jobs - Pagination', () => {
+    it('should list import jobs with pagination and cap limit to 100', async () => {
+      const mockJobs = [
+        {
+          id: mockImportId,
+          tenantId: mockTenantId,
+          fileName: 'users.csv',
+          status: 'completed',
+          totalRows: 10,
+          processedRows: 10,
+          errorSummary: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ];
+      prismaMock.importJob.findMany.mockResolvedValue(mockJobs);
+
+      const result = await controller.listImportJobs({ tenantId: mockTenantId }, '2', '200');
+
+      expect(prismaMock.importJob.findMany).toHaveBeenCalledWith({
+        where: { tenantId: mockTenantId },
+        skip: 100,
+        take: 100,
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(result).toEqual(mockJobs);
+    });
   });
 
   describe('CsvImportProcessor - Background Worker Job processing', () => {
@@ -276,6 +317,70 @@ describe('Ingestion Service Integration Tests', () => {
         },
         update: {
           value: 'premium',
+        },
+      });
+
+      expect(prismaMock.importJob.update).toHaveBeenLastCalledWith({
+        where: { id: mockImportId },
+        data: {
+          status: 'completed',
+          totalRows: 2,
+          processedRows: 2,
+          errorSummary: {
+            failed_rows_count: 0,
+            failures: [],
+          },
+        },
+      });
+    });
+
+    it('should successfully parse CSV with non-UUID string userId without UUID validation errors', async () => {
+      const nonUuidUserId = 'user-custom-string-999';
+      const csvContent = [
+        'userId,type,key,value,properties',
+        `${nonUuidUserId},event,login,,{"device":"ios"}`,
+        `${nonUuidUserId},attribute,status,active,`,
+      ].join('\n');
+
+      const jobMock = {
+        data: {
+          importJobId: mockImportId,
+          tenantId: mockTenantId,
+          csvContent,
+          requestId: 'req-async-999',
+          timestamp: 'ts-async-999',
+        },
+      } as Job;
+
+      await processor.process(jobMock);
+
+      expect(prismaMock.event.create).toHaveBeenCalledWith({
+        data: {
+          tenantId: mockTenantId,
+          userId: nonUuidUserId,
+          eventName: 'login',
+          source: 'csv_import',
+          occurredAt: expect.any(Date),
+          properties: { device: 'ios' },
+        },
+      });
+
+      expect(prismaMock.attribute.upsert).toHaveBeenCalledWith({
+        where: {
+          tenantId_userId_key: {
+            tenantId: mockTenantId,
+            userId: nonUuidUserId,
+            key: 'status',
+          },
+        },
+        create: {
+          tenantId: mockTenantId,
+          userId: nonUuidUserId,
+          key: 'status',
+          value: 'active',
+        },
+        update: {
+          value: 'active',
         },
       });
 

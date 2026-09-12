@@ -488,6 +488,60 @@ describe('Gateway Service Isolation Integration Tests', () => {
         await expect(gatewayAuthGuard.canActivate(logoutContext)).rejects.toThrow(UnauthorizedException);
       });
     });
+
+    describe('Ingestion Gateway Controller - listImportJobs', () => {
+      it('should forward list import jobs query and return response', async () => {
+        const mockJobs = [
+          {
+            id: 'job-123',
+            fileName: 'users.csv',
+            status: 'completed',
+          },
+        ];
+        jest.spyOn(ingestionProxyService, 'forwardListImportJobs').mockResolvedValue({
+          status: 200,
+          data: mockJobs,
+        });
+
+        const resMock: any = {
+          status: jest.fn().mockReturnThis(),
+          json: jest.fn().mockReturnValue(mockJobs),
+        };
+
+        await ingestionController.listImportJobs(resMock, '1', '20');
+
+        expect(ingestionProxyService.forwardListImportJobs).toHaveBeenCalledWith('1', '20');
+        expect(resMock.status).toHaveBeenCalledWith(200);
+        expect(resMock.json).toHaveBeenCalledWith(mockJobs);
+      });
+    });
+
+    describe('Ingestion Gateway Controller - getEvents', () => {
+      it('should forward getEvents query without userId and return response', async () => {
+        const mockEvents = [
+          {
+            id: 'event-1',
+            eventName: 'purchase_completed',
+            userId: 'user-123',
+          },
+        ];
+        jest.spyOn(ingestionProxyService, 'forwardGetEvents').mockResolvedValue({
+          status: 200,
+          data: mockEvents,
+        });
+
+        const resMock: any = {
+          status: jest.fn().mockReturnThis(),
+          json: jest.fn().mockReturnValue(mockEvents),
+        };
+
+        await ingestionController.getEvents(resMock, undefined, '1', '30');
+
+        expect(ingestionProxyService.forwardGetEvents).toHaveBeenCalledWith(undefined, '1', '30');
+        expect(resMock.status).toHaveBeenCalledWith(200);
+        expect(resMock.json).toHaveBeenCalledWith(mockEvents);
+      });
+    });
   });
 });
 

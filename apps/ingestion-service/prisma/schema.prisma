@@ -16,7 +16,7 @@ model Event {
   updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
   
   eventName  String   @map("event_name") @db.VarChar(255)
-  userId     String   @map("user_id") @db.Uuid
+  userId     String   @map("user_id") @db.VarChar(255)
   properties Json?    @db.JsonB
   source     String   @db.VarChar(50)
   occurredAt DateTime @map("occurred_at") @db.Timestamptz
@@ -34,7 +34,7 @@ model Attribute {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
   
-  userId    String   @map("user_id") @db.Uuid
+  userId    String   @map("user_id") @db.VarChar(255)
   key       String   @db.VarChar(255)
   value     String?  @db.Text
 

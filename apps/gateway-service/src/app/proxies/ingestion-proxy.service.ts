@@ -57,6 +57,20 @@ export class IngestionProxyService {
     );
   }
 
+  async forwardListImportJobs(page?: string, limit?: string): Promise<any> {
+    const url = `${this.configService.get<string>('INGESTION_SERVICE_URL')}/engage/ingestion/v1/import`;
+    this.logger.customLog(
+      'info',
+      'gateway-service',
+      'IngestionProxyService.forwardListImportJobs',
+      `Forwarding list import jobs query (page: ${page}, limit: ${limit}) to ingestion-service`
+    );
+    const params: any = {};
+    if (page) params.page = page;
+    if (limit) params.limit = limit;
+    return firstValueFrom(this.httpClient.get(url, { params }));
+  }
+
   async forwardImportStatus(importId: string): Promise<any> {
     const url = `${this.configService.get<string>('INGESTION_SERVICE_URL')}/engage/ingestion/v1/import/${importId}/status`;
     this.logger.customLog(
@@ -68,15 +82,16 @@ export class IngestionProxyService {
     return firstValueFrom(this.httpClient.get(url));
   }
 
-  async forwardGetEvents(userId: string, page?: string, limit?: string): Promise<any> {
+  async forwardGetEvents(userId?: string, page?: string, limit?: string): Promise<any> {
     const url = `${this.configService.get<string>('INGESTION_SERVICE_URL')}/engage/ingestion/v1/events`;
     this.logger.customLog(
       'info',
       'gateway-service',
       'IngestionProxyService.forwardGetEvents',
-      `Forwarding events query for userId: ${userId} (page: ${page}, limit: ${limit}) to ingestion-service`
+      `Forwarding events query${userId ? ` for userId: ${userId}` : ''} (page: ${page}, limit: ${limit}) to ingestion-service`
     );
-    const params: any = { userId };
+    const params: any = {};
+    if (userId) params.userId = userId;
     if (page) params.page = page;
     if (limit) params.limit = limit;
     return firstValueFrom(this.httpClient.get(url, { params }));

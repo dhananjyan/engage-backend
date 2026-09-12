@@ -72,7 +72,7 @@ export class CsvImportProcessor extends WorkerHost {
                   parsedProps = { rawValue: properties };
                 }
               }
-              await this.ingestionService.ensureProfileExists(tenantId, userId);
+              // await this.ingestionService.ensureProfileExists(tenantId, userId);
               await this.prisma.event.create({
                 data: {
                   tenantId,
@@ -84,7 +84,7 @@ export class CsvImportProcessor extends WorkerHost {
                 },
               });
             } else if (type === 'attribute') {
-              await this.ingestionService.ensureProfileExists(tenantId, userId, { [key]: value });
+              // await this.ingestionService.ensureProfileExists(tenantId, userId, { [key]: value });
               await this.prisma.attribute.upsert({
                 where: {
                   tenantId_userId_key: {

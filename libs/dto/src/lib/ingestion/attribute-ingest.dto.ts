@@ -1,9 +1,9 @@
-import { IsUUID, IsNotEmpty, IsObject } from 'class-validator';
+import { IsString, IsNotEmpty, IsObject } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class AttributeIngestDto {
-  @ApiProperty({ description: 'Target profile user UUID', example: '549b4787-2dc4-4be7-862b-c7320bc55151', required: true })
-  @IsUUID()
+  @ApiProperty({ description: 'Target profile user identifier', example: 'user-12345', required: true })
+  @IsString()
   @IsNotEmpty()
   userId!: string;
 

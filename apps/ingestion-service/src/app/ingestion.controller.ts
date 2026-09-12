@@ -50,6 +50,18 @@ export class IngestionController {
     return this.ingestionService.createImportJob(req.tenantId, file.originalname, csvContent);
   }
 
+  @Get(['import', 'import/jobs'])
+  @UseGuards(TenantGuard)
+  async listImportJobs(
+    @Req() req: any,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const pageNum = Number(page) || 1;
+    const limitNum = Number(limit) || 20;
+    return this.ingestionService.listImportJobs(req.tenantId, pageNum, limitNum);
+  }
+
   @Get('import/:importId/status')
   @UseGuards(TenantGuard)
   async getStatus(@Req() req: any, @Param('importId') importId: string) {
@@ -60,13 +72,10 @@ export class IngestionController {
   @UseGuards(TenantGuard, InternalAuthGuard)
   async getEventsInternal(
     @Req() req: any,
-    @Query('userId') userId: string,
+    @Query('userId') userId?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    if (!userId) {
-      throw new BadRequestException('userId query parameter is required');
-    }
     const pageNum = Number(page) || 1;
     const limitNum = Number(limit) || 20;
     return this.ingestionService.getEvents(req.tenantId, userId, pageNum, limitNum);

@@ -5,6 +5,8 @@ import { PrismaService } from './prisma.service';
 import { EventIngestDto, AttributeIngestDto, EvaluateSegmentDto } from '@engage-backend/dto';
 import { RequestContextStore, CommonLogger, HttpClientService } from '@engage-backend/common';
 import { firstValueFrom } from 'rxjs';
+import { randomUUID } from 'crypto';
+import { isUUID } from 'class-validator';
 
 import { ConfigService } from '@nestjs/config';
 
@@ -60,7 +62,7 @@ export class IngestionService {
       throw new PayloadTooLargeException(`Payload size limit exceeded: Maximum allowed is ${limitBytes} bytes`);
     }
 
-    await this.ensureProfileExists(tenantId, dto.userId, dto.attributes);
+    // await this.ensureProfileExists(tenantId, dto.userId, dto.attributes);
 
     this.logger.customLog(
       'info',
@@ -117,9 +119,11 @@ export class IngestionService {
         delete attributes.plan;
         delete attributes.externalUserId;
 
+        const profileUserId = isUUID(userId) ? userId : randomUUID();
+
         await firstValueFrom(
           this.httpClient.post(createUrl, {
-            userId,
+            userId: profileUserId,
             externalUserId,
             email,
             name,
@@ -139,7 +143,7 @@ export class IngestionService {
     }
   }
 
-  async getEvents(tenantId: string, userId: string, page = 1, limit = 20) {
+  async getEvents(tenantId: string, userId?: string, page = 1, limit = 20) {
     limit = Math.min(limit, 100);
     const skip = (page - 1) * limit;
 
@@ -147,15 +151,17 @@ export class IngestionService {
       'info',
       'ingestion-service',
       'IngestionService.getEvents',
-      `Fetching events list for user: ${userId} (page: ${page}, limit: ${limit})`,
+      `Fetching events list${userId ? ` for user: ${userId}` : ''} (page: ${page}, limit: ${limit})`,
       { tenantId, userId }
     );
 
+    const where: any = { tenantId };
+    if (userId) {
+      where.userId = userId;
+    }
+
     return this.prisma.event.findMany({
-      where: {
-        tenantId,
-        userId,
-      },
+      where,
       skip,
       take: limit,
       orderBy: {
@@ -216,6 +222,30 @@ export class IngestionService {
     return job;
   }
 
+  async listImportJobs(tenantId: string, page = 1, limit = 20) {
+    limit = Math.min(limit, 100);
+    const skip = (page - 1) * limit;
+
+    this.logger.customLog(
+      'info',
+      'ingestion-service',
+      'IngestionService.listImportJobs',
+      `Listing import jobs for tenant: ${tenantId} (page: ${page}, limit: ${limit})`,
+      { tenantId }
+    );
+
+    return this.prisma.importJob.findMany({
+      where: {
+        tenantId,
+      },
+      skip,
+      take: limit,
+      orderBy: {
+        createdAt: 'desc',
+      },
+    });
+  }
+
   async evaluateSegment(
     tenantId: string,
     dto: EvaluateSegmentDto
@@ -240,9 +270,9 @@ export class IngestionService {
     `;
 
     const countSql = `SELECT COUNT(DISTINCT u.user_id)::int AS total ${baseQuery}`;
-    
+
     const startTime = Date.now();
-    
+
     // Log query shape (placeholders only)
     this.logger.customLog(
       'info',
@@ -262,7 +292,7 @@ export class IngestionService {
     const offsetIndex = params.length;
 
     const dataSql = `SELECT DISTINCT u.user_id ${baseQuery} ORDER BY u.user_id LIMIT $${limitIndex} OFFSET $${offsetIndex}`;
-    
+
     // Execute data retrieval
     const dataResult = await this.prisma.$queryRawUnsafe<{ user_id: string }[]>(dataSql, ...params);
     const userIds = dataResult.map((r) => r.user_id);

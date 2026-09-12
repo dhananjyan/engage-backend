@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsUUID, IsOptional, IsObject, IsISO8601, IsEnum } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsObject, IsISO8601, IsEnum } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export enum EventSource {
@@ -14,8 +14,8 @@ export class EventIngestDto {
   @IsNotEmpty()
   eventName!: string;
 
-  @ApiProperty({ description: 'Target profile user UUID', example: '549b4787-2dc4-4be7-862b-c7320bc55151', required: true })
-  @IsUUID()
+  @ApiProperty({ description: 'Target profile user identifier', example: 'user-12345', required: true })
+  @IsString()
   @IsNotEmpty()
   userId!: string;
 

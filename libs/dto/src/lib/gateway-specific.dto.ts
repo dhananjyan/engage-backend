@@ -1,7 +1,7 @@
-import { IsUUID, IsNotEmpty, IsOptional, IsInt, Min, IsString, IsEnum, IsObject, IsEmail, MinLength, Matches } from 'class-validator';
+import { IsUUID, IsNotEmpty, IsOptional, IsInt, Min, IsString, IsEnum, IsObject, IsEmail, MinLength, Matches, IsISO8601 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
-import { EventIngestDto } from './ingestion/event-ingest.dto';
+import { EventIngestDto, EventSource } from './ingestion/event-ingest.dto';
 import { AttributeIngestDto } from './ingestion/attribute-ingest.dto';
 import { ConsentUpdateDto, ConsentChannel, ConsentStatus } from './profile/consent-update.dto';
 import { SegmentCreateDto } from './segmentation/segment-create.dto';
@@ -11,9 +11,45 @@ import { CampaignTestSendDto } from './campaign/campaign-test-send.dto';
 import { CampaignScheduleDto } from './campaign/campaign-schedule.dto';
 import { SuppressionCreateDto } from './campaign/suppression-create.dto';
 
-// Ingestion aliases
-export class IngestEventDto extends EventIngestDto {}
-export class IngestAttributesDto extends AttributeIngestDto {}
+// Ingestion DTOs
+export class IngestEventDto {
+  @ApiProperty({ description: 'The name of the event tracked', example: 'purchase_completed', required: true })
+  @IsString()
+  @IsNotEmpty()
+  eventName!: string;
+
+  @ApiProperty({ description: 'Target profile user identifier', example: 'user-12345', required: true })
+  @IsString()
+  @IsNotEmpty()
+  userId!: string;
+
+  @ApiProperty({ description: 'Key-value custom payload metadata properties', example: { item: 'Socks', price: 9.99 }, required: false })
+  @IsObject()
+  @IsOptional()
+  properties?: Record<string, any>;
+
+  @ApiProperty({ description: 'Origin source platform channel identifier', enum: EventSource, example: EventSource.API, required: true })
+  @IsEnum(EventSource)
+  @IsNotEmpty()
+  source!: EventSource;
+
+  @ApiProperty({ description: 'ISO8601 date timestamp representing when event occurred', example: '2026-09-12T14:00:00Z', required: true })
+  @IsISO8601()
+  @IsNotEmpty()
+  occurredAt!: string;
+}
+
+export class IngestAttributesDto {
+  @ApiProperty({ description: 'Target profile user identifier', example: 'user-12345', required: true })
+  @IsString()
+  @IsNotEmpty()
+  userId!: string;
+
+  @ApiProperty({ description: 'Key-value custom attributes payload metadata snapshot', example: { name: 'Jane Doe', plan: 'premium', age: 30 }, required: true })
+  @IsObject()
+  @IsNotEmpty()
+  attributes!: Record<string, any>;
+}
 
 export class ImportIdParamDto {
   @IsUUID()
