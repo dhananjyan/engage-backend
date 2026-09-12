@@ -8,6 +8,7 @@ import { CommonLogger, RequestContextStore, TenantGuard, InternalAuthGuard, Http
 import { of } from 'rxjs';
 import { Job } from 'bullmq';
 import { EventSource } from '@engage-backend/dto';
+import { ConfigService } from '@nestjs/config';
 
 describe('Ingestion Service Integration Tests', () => {
   let moduleRef: TestingModule;
@@ -81,6 +82,17 @@ describe('Ingestion Service Integration Tests', () => {
         {
           provide: HttpClientService,
           useValue: httpClientMock,
+        },
+        {
+          provide: ConfigService,
+          useValue: {
+            get: jest.fn().mockImplementation((key: string) => {
+              if (key === 'SYSTEM_EVENT_NAMES') {
+                return '{"profile_created":"profile_created","login":"login","logout":"logout","consent_updated":"consent_updated"}';
+              }
+              return undefined;
+            }),
+          },
         },
         RequestContextStore,
       ],
@@ -361,11 +373,15 @@ describe('Ingestion Service Integration Tests', () => {
     beforeAll(async () => {
       realPrisma = new PrismaService();
       await realPrisma.$connect();
+      const configMock = {
+        get: jest.fn().mockReturnValue('{"profile_created":"profile_created"}'),
+      } as any;
       realService = new IngestionService(
         realPrisma,
         contextStore,
         loggerMock,
         httpClientMock,
+        configMock,
         csvQueueMock
       );
     });
@@ -552,6 +568,46 @@ describe('Ingestion Service Integration Tests', () => {
       await expect(
         realService.evaluateSegment(mockTenantA, { filterDefinition: invalidTree })
       ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('Canonical System Event Naming & Discovery', () => {
+    it('should return the correct system events map via discovery endpoint', async () => {
+      const result = await controller.getSystemEvents();
+      expect(result).toEqual({
+        events: {
+          profile_created: 'profile_created',
+          login: 'login',
+          logout: 'logout',
+          consent_updated: 'consent_updated',
+        },
+      });
+    });
+
+    it('should ingest a canonical event like login identically to any other ordinary event without side effects', async () => {
+      const dto = {
+        eventName: 'login',
+        userId: mockUserId,
+        source: EventSource.API,
+        occurredAt: new Date().toISOString(),
+        properties: { device: 'web' },
+      };
+
+      prismaMock.event.create.mockResolvedValue({ id: 'login-evt-123', ...dto });
+
+      const result = await controller.ingestEvent({ tenantId: mockTenantId }, dto);
+
+      expect(prismaMock.event.create).toHaveBeenCalledWith({
+        data: {
+          tenantId: mockTenantId,
+          userId: mockUserId,
+          eventName: 'login',
+          source: EventSource.API,
+          occurredAt: expect.any(Date),
+          properties: { device: 'web' },
+        },
+      });
+      expect(result.id).toBe('login-evt-123');
     });
   });
 });

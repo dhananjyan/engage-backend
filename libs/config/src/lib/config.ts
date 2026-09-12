@@ -43,6 +43,22 @@ export const ingestionConfigSchema = Joi.object({
   MAX_EVENT_PAYLOAD_BYTES: Joi.number().default(51200),
   MAX_ATTRIBUTES_PAYLOAD_BYTES: Joi.number().default(51200),
   MAX_CSV_IMPORT_SIZE_BYTES: Joi.number().default(10485760),
+  SYSTEM_EVENT_NAMES: Joi.string().required().custom((value, helpers) => {
+    try {
+      const parsed = JSON.parse(value);
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        return helpers.error('any.custom');
+      }
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v !== 'string') {
+          return helpers.error('any.custom');
+        }
+      }
+      return value;
+    } catch (e) {
+      return helpers.error('any.custom');
+    }
+  }),
 });
 
 export const profileConfigSchema = Joi.object({
@@ -69,9 +85,12 @@ export const campaignConfigSchema = Joi.object({
   ...baseConfigSchema,
   DATABASE_URL: Joi.string().required(),
   REDIS_URL: Joi.string().required(),
-  PROFILE_SERVICE_URL: Joi.string().required(),
   SEGMENTATION_SERVICE_URL: Joi.string().required(),
   TEMPLATE_SERVICE_URL: Joi.string().required(),
+  INGESTION_SERVICE_URL: Joi.string().required(),
+  PUSH_QUEUE_NAME: Joi.string().default('push-channel-queue'),
+  EMAIL_QUEUE_NAME: Joi.string().default('email-channel-queue'),
+  SEND_JOB_BATCH_SIZE: Joi.number().default(100),
 });
 
 export const emailChannelConfigSchema = Joi.object({

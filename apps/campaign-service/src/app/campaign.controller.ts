@@ -1,6 +1,12 @@
 import { Controller, Post, Get, Body, Param, UseGuards, Req } from '@nestjs/common';
 import { CampaignService } from './campaign.service';
-import { CampaignCreateDto, CampaignScheduleDto, CampaignTestSendDto, SuppressionCreateDto } from '@engage-backend/dto';
+import {
+  CampaignCreateDto,
+  CampaignScheduleDto,
+  CampaignTestSendDto,
+  SuppressionCreateDto,
+  CampaignIdParamDto,
+} from '@engage-backend/dto';
 import { TenantGuard } from '@engage-backend/common';
 
 @Controller('engage/campaign/v1')
@@ -14,18 +20,26 @@ export class CampaignController {
   }
 
   @Get('campaigns/:id')
-  async getCampaign(@Req() req: any, @Param('id') id: string) {
-    return this.campaignService.getCampaign(req.tenantId, id);
+  async getCampaign(@Req() req: any, @Param() params: CampaignIdParamDto) {
+    return this.campaignService.getCampaign(req.tenantId, params.id);
   }
 
   @Post('campaigns/:id/test-send')
-  async testSend(@Req() req: any, @Param('id') id: string, @Body() dto: CampaignTestSendDto) {
-    return this.campaignService.testSend(req.tenantId, id, dto);
+  async testSend(
+    @Req() req: any,
+    @Param() params: CampaignIdParamDto,
+    @Body() dto: CampaignTestSendDto,
+  ) {
+    return this.campaignService.testSend(req.tenantId, params.id, dto);
   }
 
   @Post('campaigns/:id/schedule')
-  async scheduleCampaign(@Req() req: any, @Param('id') id: string, @Body() dto: CampaignScheduleDto) {
-    return this.campaignService.scheduleCampaign(req.tenantId, id, dto);
+  async scheduleCampaign(
+    @Req() req: any,
+    @Param() params: CampaignIdParamDto,
+    @Body() dto: CampaignScheduleDto,
+  ) {
+    return this.campaignService.scheduleCampaign(req.tenantId, params.id, dto);
   }
 
   @Post('suppressions')

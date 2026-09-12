@@ -56,7 +56,8 @@
       "dependsOn": ["build"],
       "options": {
         "buildTarget": "email-channel-service:build",
-        "runBuildTargetDependencies": false
+        "runBuildTargetDependencies": false,
+        "port": 9235
       },
       "configurations": {
         "development": {

@@ -6,6 +6,8 @@ import { EventIngestDto, AttributeIngestDto, EvaluateSegmentDto } from '@engage-
 import { RequestContextStore, CommonLogger, HttpClientService } from '@engage-backend/common';
 import { firstValueFrom } from 'rxjs';
 
+import { ConfigService } from '@nestjs/config';
+
 @Injectable()
 export class IngestionService {
   constructor(
@@ -13,8 +15,14 @@ export class IngestionService {
     private readonly contextStore: RequestContextStore,
     private readonly logger: CommonLogger,
     private readonly httpClient: HttpClientService,
+    private readonly configService: ConfigService,
     @InjectQueue('csv-import-queue') private readonly csvQueue: Queue,
   ) { }
+
+  getSystemEventNames(): Record<string, string> {
+    const raw = this.configService.get<string>('SYSTEM_EVENT_NAMES') || '{}';
+    return JSON.parse(raw);
+  }
 
   async createEvent(tenantId: string, dto: EventIngestDto) {
     const limitBytes = Number(process.env.MAX_EVENT_PAYLOAD_BYTES) || 51200; // Default 50KB

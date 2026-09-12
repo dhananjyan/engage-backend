@@ -56,7 +56,8 @@
       "dependsOn": ["build"],
       "options": {
         "buildTarget": "gateway-service:build",
-        "runBuildTargetDependencies": false
+        "runBuildTargetDependencies": false,
+        "port": 9229
       },
       "configurations": {
         "development": {

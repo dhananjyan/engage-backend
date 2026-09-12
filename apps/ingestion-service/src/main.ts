@@ -3,9 +3,24 @@ import { NestFactory } from '@nestjs/core';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app/app.module';
 import { CommonLogger, GlobalExceptionFilter, RequestContextStore } from '@engage-backend/common';
+import { ConfigService } from '@nestjs/config';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  
+  const configService = app.get(ConfigService);
+  const commonLogger = app.get(CommonLogger);
+  const contextStore = app.get(RequestContextStore);
+  app.useLogger(commonLogger);
+  app.useGlobalFilters(new GlobalExceptionFilter(commonLogger, contextStore));
+
+  const systemEventNames = configService.get<string>('SYSTEM_EVENT_NAMES');
+  commonLogger.customLog(
+    'info',
+    'ingestion-service',
+    'bootstrap',
+    `Loaded SYSTEM_EVENT_NAMES: ${systemEventNames}`
+  );
   
   app.useGlobalPipes(
     new ValidationPipe({
@@ -13,11 +28,6 @@ async function bootstrap() {
       transform: true,
     }),
   );
-
-  const commonLogger = app.get(CommonLogger);
-  const contextStore = app.get(RequestContextStore);
-  app.useLogger(commonLogger);
-  app.useGlobalFilters(new GlobalExceptionFilter(commonLogger, contextStore));
 
   const config = new DocumentBuilder()
     .setTitle('CEP - Ingestion Service')

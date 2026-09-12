@@ -1,21 +1,11 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { PrismaService } from './prisma.service';
 import { CampaignCreateDto, CampaignScheduleDto, CampaignTestSendDto, SuppressionCreateDto } from '@engage-backend/dto';
 import { HttpClientService, CommonLogger, RequestContextStore } from '@engage-backend/common';
+import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
-
-function renderTemplate(text: string, vars: Record<string, any>): string {
-  if (!text) return '';
-  return text.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, key) => {
-    let val = vars[key];
-    if (val === undefined && vars.attributes) {
-      val = vars.attributes[key];
-    }
-    return val !== undefined ? String(val) : match;
-  });
-}
 
 @Injectable()
 export class CampaignService {
@@ -24,8 +14,10 @@ export class CampaignService {
     private readonly httpClient: HttpClientService,
     private readonly logger: CommonLogger,
     private readonly contextStore: RequestContextStore,
+    private readonly configService: ConfigService,
     @InjectQueue('email-channel-queue') private readonly emailQueue: Queue,
     @InjectQueue('push-channel-queue') private readonly pushQueue: Queue,
+    @InjectQueue('campaign-scheduler-queue') private readonly schedulerQueue: Queue,
   ) {}
 
   async createCampaign(tenantId: string, dto: CampaignCreateDto) {
@@ -40,7 +32,7 @@ export class CampaignService {
     // Fetch the template to pin the current version ID
     let template: any;
     try {
-      const templateServiceUrl = `${process.env.TEMPLATE_SERVICE_URL}/engage/template/v1/templates/${dto.templateId}`;
+      const templateServiceUrl = `${this.configService.get<string>('TEMPLATE_SERVICE_URL')}/engage/template/v1/templates/${dto.templateId}`;
       const res = await firstValueFrom(this.httpClient.get(templateServiceUrl));
       template = res.data;
     } catch (err: any) {
@@ -95,44 +87,75 @@ export class CampaignService {
 
     const campaign = await this.getCampaign(tenantId, id);
 
-    const isSuppressed = await this.isUserSuppressedOrOptedOut(tenantId, dto.userId, campaign.channel);
+    // 1. Check local suppression
+    const isSuppressed = await this.isUserSuppressed(tenantId, dto.userId, campaign.channel);
     if (isSuppressed) {
-      throw new BadRequestException('Recipient is suppressed or has opted out of this channel.');
+      throw new ConflictException('Recipient is excluded by manual suppression.');
     }
 
-    let profile: any;
+    // 2. Fetch single user attributes and consent from the mirror
+    let attributes: Record<string, string> = {};
     try {
-      const profileUrl = `${process.env.PROFILE_SERVICE_URL}/engage/profile/v1/users/${dto.userId}`;
-      const res = await firstValueFrom(this.httpClient.get(profileUrl));
-      profile = res.data;
+      const ingestionUrl = `${this.configService.get<string>('INGESTION_SERVICE_URL')}/engage/ingestion/v1/attributes/bulk-fetch`;
+      const res = await firstValueFrom(
+        this.httpClient.post(ingestionUrl, {
+          userIds: [dto.userId],
+          keys: ['email', 'pushToken', 'name', 'plan', `__consent.${campaign.channel}`],
+        })
+      );
+
+      const result = res.data?.results?.[0];
+      if (result) {
+        attributes = result.attributes || {};
+      }
     } catch (err: any) {
-      throw new BadRequestException(`Failed to retrieve profile: ${err.message}`);
+      throw new ServiceUnavailableException(`bulk personalization and consent fetch is not yet available: ${err.message}`);
     }
 
-    let templateVer: any;
+    // 3. Consent check
+    const consentVal = attributes[`__consent.${campaign.channel}`];
+    if (consentVal === 'opted_out' || consentVal === 'bounced') {
+      throw new ConflictException(`Recipient is excluded by consent configuration: ${consentVal}`);
+    }
+
+    // 4. Render template version content
+    let renderedSubject: string | undefined;
+    let renderedBody: Record<string, any> = {};
+
     try {
-      const templateVerUrl = `${process.env.TEMPLATE_SERVICE_URL}/engage/template/v1/templates/${campaign.templateId}/versions/1`; // fetch base version or pinned version
-      // Let's query template-service to get the correct version number
-      const templateValUrl = `${process.env.TEMPLATE_SERVICE_URL}/engage/template/v1/templates/${campaign.templateId}/versions/${campaign.templateVersionId}`;
-      const res = await firstValueFrom(this.httpClient.get(templateValUrl));
-      templateVer = res.data;
+      const templateContext = {
+        ...attributes,
+        user: attributes,
+        attributes: attributes,
+      };
+
+      const templateServiceUrl = `${this.configService.get<string>('TEMPLATE_SERVICE_URL')}/engage/template/v1/versions/${campaign.templateVersionId}/render`;
+      const renderRes = await firstValueFrom(
+        this.httpClient.post(templateServiceUrl, { context: templateContext })
+      );
+
+      renderedSubject = renderRes.data.subject;
+      renderedBody = renderRes.data.body;
     } catch (err: any) {
-      throw new BadRequestException(`Failed to retrieve template version: ${err.message}`);
+      throw new BadRequestException(`Failed to render template content: ${err.message}`);
     }
 
-    const renderedBody = renderTemplate(JSON.stringify(templateVer.body), profile);
-    const renderedSubject = templateVer.subject ? renderTemplate(templateVer.subject, profile) : undefined;
-
+    // 5. Enqueue job
     const queue = campaign.channel === 'email' ? this.emailQueue : this.pushQueue;
     const context = this.contextStore.get();
+    const recipient = campaign.channel === 'email' ? attributes.email : attributes.pushToken || 'mock-push-token';
+
+    if (!recipient) {
+      throw new BadRequestException(`Target recipient details are missing on profile attributes.`);
+    }
 
     await queue.add('test-send-job', {
       campaignId: campaign.id,
       userId: dto.userId,
       tenantId,
-      recipient: campaign.channel === 'email' ? profile.email : profile.pushToken || 'mock-token',
+      recipient,
       subject: renderedSubject,
-      body: JSON.parse(renderedBody),
+      body: renderedBody,
       requestId: context?.requestId || 'N/A',
       timestamp: context?.timestamp || new Date().toISOString(),
     });
@@ -151,36 +174,88 @@ export class CampaignService {
 
     const campaign = await this.getCampaign(tenantId, id);
 
-    const runDate = new Date(dto.runAt);
-    const now = new Date();
+    // Cancel existing pending schedule first if present
+    const existingSchedule = await this.prisma.schedule.findFirst({
+      where: { campaignId: id, tenantId, executed: false },
+    });
 
-    if (runDate <= now) {
-      // Execute immediately async
-      await this.prisma.campaign.update({
-        where: { id },
-        data: { status: 'scheduled', scheduledAt: runDate },
+    if (existingSchedule) {
+      if (existingSchedule.bullmqJobId) {
+        try {
+          const job = await this.schedulerQueue.getJob(existingSchedule.bullmqJobId);
+          if (job) {
+            await job.remove();
+          }
+        } catch (err: any) {
+          this.logger.customLog(
+            'warn',
+            'campaign-service',
+            'CampaignService.scheduleCampaign',
+            `Could not cancel BullMQ delayed job ${existingSchedule.bullmqJobId}: ${err.message}`
+          );
+        }
+      }
+
+      await this.prisma.schedule.delete({
+        where: { id: existingSchedule.id },
       });
-      // Fire execution
-      this.executeCampaignSend(tenantId, id).catch((err) => {
-        this.logger.customLog('error', 'campaign-service', 'CampaignService.scheduleCampaign', `Immediate execution failed: ${err.message}`);
-      });
-      return { status: 'executing_immediately' };
     }
 
-    // Save schedule in DB
-    await this.prisma.$transaction([
-      this.prisma.campaign.update({
-        where: { id },
-        data: { status: 'scheduled', scheduledAt: runDate },
-      }),
-      this.prisma.schedule.create({
-        data: {
+    const runDate = new Date(dto.runAt);
+    const now = new Date();
+    const delay = runDate.getTime() - now.getTime();
+
+    // Create new Schedule record
+    const newSchedule = await this.prisma.schedule.create({
+      data: {
+        tenantId,
+        campaignId: id,
+        runAt: runDate,
+        executed: false,
+      },
+    });
+
+    // Update campaign state
+    await this.prisma.campaign.update({
+      where: { id },
+      data: { status: 'scheduled', scheduledAt: runDate },
+    });
+
+    if (delay <= 0) {
+      // Execute immediately async via BullMQ by enqueuing with delay 0
+      const job = await this.schedulerQueue.add(
+        'campaign-run-job',
+        {
           tenantId,
           campaignId: id,
-          runAt: runDate,
+          scheduleId: newSchedule.id,
+          requestId: this.contextStore.getRequestId() || `sched-${Date.now()}`,
         },
-      }),
-    ]);
+        { delay: 0 }
+      );
+
+      await this.prisma.schedule.update({
+        where: { id: newSchedule.id },
+        data: { bullmqJobId: job.id },
+      });
+    } else {
+      // Enqueue standard delayed job
+      const job = await this.schedulerQueue.add(
+        'campaign-run-job',
+        {
+          tenantId,
+          campaignId: id,
+          scheduleId: newSchedule.id,
+          requestId: this.contextStore.getRequestId() || `sched-${Date.now()}`,
+        },
+        { delay }
+      );
+
+      await this.prisma.schedule.update({
+        where: { id: newSchedule.id },
+        data: { bullmqJobId: job.id },
+      });
+    }
 
     return { status: 'scheduled', runAt: runDate };
   }
@@ -205,7 +280,7 @@ export class CampaignService {
     });
   }
 
-  async isUserSuppressedOrOptedOut(tenantId: string, userId: string, channel: string): Promise<boolean> {
+  async isUserSuppressed(tenantId: string, userId: string, channel: string): Promise<boolean> {
     const suppression = await this.prisma.suppression.findFirst({
       where: {
         tenantId,
@@ -213,6 +288,7 @@ export class CampaignService {
         OR: [
           { channel: channel },
           { channel: 'global' },
+          { channel: null },
         ],
       },
     });
@@ -221,34 +297,10 @@ export class CampaignService {
       this.logger.customLog(
         'warn',
         'campaign-service',
-        'CampaignService.isUserSuppressedOrOptedOut',
+        'CampaignService.isUserSuppressed',
         `User ${userId} is suppressed locally: ${suppression.reason}`
       );
       return true;
-    }
-
-    try {
-      const consentUrl = `${process.env.PROFILE_SERVICE_URL}/engage/profile/v1/users/${userId}/consent`;
-      const res = await firstValueFrom(this.httpClient.get(consentUrl));
-      const consents = res.data || [];
-      const channelConsent = consents.find((c: any) => c.channel === channel);
-
-      if (channelConsent && channelConsent.status === 'opted_out') {
-        this.logger.customLog(
-          'warn',
-          'campaign-service',
-          'CampaignService.isUserSuppressedOrOptedOut',
-          `User ${userId} is opted out for channel ${channel}`
-        );
-        return true;
-      }
-    } catch (err: any) {
-      this.logger.customLog(
-        'error',
-        'campaign-service',
-        'CampaignService.isUserSuppressedOrOptedOut',
-        `Consent lookup failed for user ${userId}: ${err.message}`
-      );
     }
 
     return false;
@@ -262,7 +314,7 @@ export class CampaignService {
       'info',
       'campaign-service',
       'CampaignService.executeCampaignSend',
-      `Starting sending jobs for campaign: ${id}`,
+      `Starting sending orchestration for campaign: ${id}`,
       { tenantId }
     );
 
@@ -272,50 +324,161 @@ export class CampaignService {
     });
 
     try {
-      const segmentUrl = `${process.env.SEGMENTATION_SERVICE_URL}/engage/segmentation/v1/segments/${campaign.segmentId}/members`;
-      const segmentRes = await firstValueFrom(this.httpClient.get(segmentUrl));
-      const memberIds: string[] = segmentRes.data || [];
+      // 1. Resolve audience via iterative pagination
+      const segmentationServiceUrl = this.configService.get<string>('SEGMENTATION_SERVICE_URL');
+      let page = 1;
+      const limit = 100;
+      let hasMore = true;
+      const memberIds: string[] = [];
 
-      const templateValUrl = `${process.env.TEMPLATE_SERVICE_URL}/engage/template/v1/templates/${campaign.templateId}/versions/${campaign.templateVersionId}`;
-      const templateRes = await firstValueFrom(this.httpClient.get(templateValUrl));
-      const templateVer = templateRes.data;
+      while (hasMore) {
+        try {
+          const segmentUrl = `${segmentationServiceUrl}/engage/segmentation/v1/segments/${campaign.segmentId}/members?page=${page}&limit=${limit}`;
+          const segmentRes = await firstValueFrom(this.httpClient.get(segmentUrl));
+          const pageMemberIds: string[] = segmentRes.data || [];
+          memberIds.push(...pageMemberIds);
 
-      const queue = campaign.channel === 'email' ? this.emailQueue : this.pushQueue;
-      const context = this.contextStore.get();
+          if (pageMemberIds.length < limit) {
+            hasMore = false;
+          } else {
+            page++;
+          }
+        } catch (err: any) {
+          throw new ServiceUnavailableException(`membership evaluation is not yet available: ${err.message}`);
+        }
+      }
+
+      if (memberIds.length === 0) {
+        throw new BadRequestException('No audience members matched for segment.');
+      }
+
+      // 2. Personalization & Consent Bulk Fetch
+      let bulkResults: any[] = [];
+      const ingestionServiceUrl = this.configService.get<string>('INGESTION_SERVICE_URL');
+      try {
+        const bulkRes = await firstValueFrom(
+          this.httpClient.post(`${ingestionServiceUrl}/engage/ingestion/v1/attributes/bulk-fetch`, {
+            userIds: memberIds,
+            keys: ['email', 'pushToken', 'name', 'plan', `__consent.${campaign.channel}`],
+          })
+        );
+        bulkResults = bulkRes.data?.results || [];
+      } catch (err: any) {
+        throw new ServiceUnavailableException(`bulk personalization and consent fetch is not yet available: ${err.message}`);
+      }
+
+      const attributesMap = new Map<string, Record<string, string>>();
+      for (const item of bulkResults) {
+        if (item.userId && item.attributes) {
+          attributesMap.set(item.userId, item.attributes);
+        }
+      }
+
+      // 3. Local Suppressions query
+      const suppressions = await this.prisma.suppression.findMany({
+        where: {
+          tenantId,
+          userId: { in: memberIds },
+          OR: [
+            { channel: campaign.channel },
+            { channel: 'global' },
+            { channel: null },
+          ],
+        },
+      });
+      const suppressedUserIds = new Set(suppressions.map(s => s.userId));
+
+      // 4. Filtering, rendering, and enqueuing send jobs
+      const jobsToSend: any[] = [];
+      const templateServiceUrl = this.configService.get<string>('TEMPLATE_SERVICE_URL');
 
       for (const userId of memberIds) {
-        const isSuppressed = await this.isUserSuppressedOrOptedOut(tenantId, userId, campaign.channel);
-        if (isSuppressed) continue;
+        // Precedence: Suppression check
+        if (suppressedUserIds.has(userId)) {
+          this.logger.customLog(
+            'info',
+            'campaign-service',
+            'CampaignService.executeCampaignSend',
+            `User ${userId} excluded by local manual suppression.`
+          );
+          continue;
+        }
+
+        const attrs = attributesMap.get(userId) || {};
+
+        // Consent check
+        const consentVal = attrs[`__consent.${campaign.channel}`];
+        if (consentVal === 'opted_out' || consentVal === 'bounced') {
+          this.logger.customLog(
+            'info',
+            'campaign-service',
+            'CampaignService.executeCampaignSend',
+            `User ${userId} excluded by consent configuration: ${consentVal}`
+          );
+          continue;
+        }
+
+        const recipient = campaign.channel === 'email' ? attrs.email : attrs.pushToken || 'mock-push-token';
+        if (!recipient) {
+          this.logger.customLog(
+            'warn',
+            'campaign-service',
+            'CampaignService.executeCampaignSend',
+            `User ${userId} missing recipient details. Skipping.`
+          );
+          continue;
+        }
 
         try {
-          const profileUrl = `${process.env.PROFILE_SERVICE_URL}/engage/profile/v1/users/${userId}`;
-          const profileRes = await firstValueFrom(this.httpClient.get(profileUrl));
-          const profile = profileRes.data;
+          // Render content
+          const templateContext = {
+            ...attrs,
+            user: attrs,
+            attributes: attrs,
+          };
 
-          const recipient = campaign.channel === 'email' ? profile.email : profile.pushToken || 'mock-push-token';
-          if (!recipient) continue;
+          const renderRes = await firstValueFrom(
+            this.httpClient.post(
+              `${templateServiceUrl}/engage/template/v1/versions/${campaign.templateVersionId}/render`,
+              { context: templateContext }
+            )
+          );
 
-          const renderedBody = renderTemplate(JSON.stringify(templateVer.body), profile);
-          const renderedSubject = templateVer.subject ? renderTemplate(templateVer.subject, profile) : undefined;
-
-          await queue.add('campaign-send-job', {
+          jobsToSend.push({
             campaignId: campaign.id,
             userId,
             tenantId,
             recipient,
-            subject: renderedSubject,
-            body: JSON.parse(renderedBody),
-            requestId: context?.requestId || 'N/A',
-            timestamp: context?.timestamp || new Date().toISOString(),
+            subject: renderRes.data.subject,
+            body: renderRes.data.body,
           });
-        } catch (profileErr: any) {
+        } catch (renderErr: any) {
           this.logger.customLog(
             'error',
             'campaign-service',
             'CampaignService.executeCampaignSend',
-            `Failed to generate send job for user ${userId}: ${profileErr.message}`
+            `Failed to render content for user ${userId}: ${renderErr.message}`
           );
         }
+      }
+
+      if (jobsToSend.length === 0) {
+        throw new BadRequestException('No eligible recipients remaining after consent and suppression filtering.');
+      }
+
+      // 5. Chunk and enqueue
+      const batchSize = this.configService.get<number>('SEND_JOB_BATCH_SIZE') || 100;
+      const queue = campaign.channel === 'email' ? this.emailQueue : this.pushQueue;
+      const context = this.contextStore.get();
+
+      for (let i = 0; i < jobsToSend.length; i += batchSize) {
+        const chunk = jobsToSend.slice(i, i + batchSize);
+        await queue.add('campaign-batch-job', {
+          batch: chunk,
+          requestId: context?.requestId || 'N/A',
+          timestamp: context?.timestamp || new Date().toISOString(),
+          tenantId,
+        });
       }
 
       await this.prisma.campaign.update({
@@ -327,7 +490,7 @@ export class CampaignService {
         'info',
         'campaign-service',
         'CampaignService.executeCampaignSend',
-        `Send jobs successfully queued for campaign ${id}`,
+        `Sending orchestration completed successfully for campaign ${id}. Enqueued ${jobsToSend.length} jobs.`,
         { tenantId }
       );
     } catch (err: any) {
@@ -339,9 +502,10 @@ export class CampaignService {
         'error',
         'campaign-service',
         'CampaignService.executeCampaignSend',
-        `Failed to orchestrate campaign send: ${err.message}`,
-        { stack: err.stack }
+        `Send orchestration failed: ${err.message}`,
+        { stack: err.stack, tenantId }
       );
+      throw err;
     }
   }
 }

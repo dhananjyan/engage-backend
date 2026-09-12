@@ -56,7 +56,8 @@
       "dependsOn": ["build"],
       "options": {
         "buildTarget": "campaign-service:build",
-        "runBuildTargetDependencies": false
+        "runBuildTargetDependencies": false,
+        "port": 9234
       },
       "configurations": {
         "development": {

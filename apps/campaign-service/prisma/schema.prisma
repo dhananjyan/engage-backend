@@ -33,9 +33,10 @@ model Schedule {
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
   
-  campaignId String   @map("campaign_id") @db.Uuid
-  runAt      DateTime @map("run_at") @db.Timestamptz
-  executed   Boolean  @default(false)
+  campaignId  String   @map("campaign_id") @db.Uuid
+  runAt       DateTime @map("run_at") @db.Timestamptz
+  executed    Boolean  @default(false)
+  bullmqJobId String?  @map("bullmq_job_id") @db.VarChar(255)
 
   @@index([tenantId])
   @@index([runAt, executed])

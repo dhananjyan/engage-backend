@@ -56,7 +56,8 @@
       "dependsOn": ["build"],
       "options": {
         "buildTarget": "reporting-service:build",
-        "runBuildTargetDependencies": false
+        "runBuildTargetDependencies": false,
+        "port": 9237
       },
       "configurations": {
         "development": {

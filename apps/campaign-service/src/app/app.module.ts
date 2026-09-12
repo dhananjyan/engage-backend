@@ -8,6 +8,7 @@ import { PrismaService } from './prisma.service';
 import { CampaignService } from './campaign.service';
 import { CampaignSchedulerService } from './campaign-scheduler.service';
 import { CampaignController } from './campaign.controller';
+import { CampaignSchedulerProcessor } from './campaign-scheduler.processor';
 import Redis from 'ioredis';
 
 @Module({
@@ -33,10 +34,27 @@ import Redis from 'ioredis';
       },
       inject: [ConfigService],
     }),
-    BullModule.registerQueue(
-      { name: 'email-channel-queue' },
-      { name: 'push-channel-queue' }
+    BullModule.registerQueueAsync(
+      {
+        name: 'email-channel-queue',
+        imports: [ConfigModule],
+        useFactory: (configService: ConfigService) => ({
+          name: configService.get<string>('EMAIL_QUEUE_NAME') || 'email-channel-service:send',
+        }),
+        inject: [ConfigService],
+      },
+      {
+        name: 'push-channel-queue',
+        imports: [ConfigModule],
+        useFactory: (configService: ConfigService) => ({
+          name: configService.get<string>('PUSH_QUEUE_NAME') || 'push-channel-service:send',
+        }),
+        inject: [ConfigService],
+      }
     ),
+    BullModule.registerQueue({
+      name: 'campaign-scheduler-queue',
+    }),
     CommonModule,
   ],
   controllers: [CampaignController],
@@ -44,6 +62,7 @@ import Redis from 'ioredis';
     PrismaService,
     CampaignService,
     CampaignSchedulerService,
+    CampaignSchedulerProcessor,
     {
       provide: 'REDIS_CLIENT',
       useFactory: (configService: ConfigService) => {

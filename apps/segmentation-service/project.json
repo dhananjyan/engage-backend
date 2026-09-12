@@ -56,7 +56,8 @@
       "dependsOn": ["build"],
       "options": {
         "buildTarget": "segmentation-service:build",
-        "runBuildTargetDependencies": false
+        "runBuildTargetDependencies": false,
+        "port": 9232
       },
       "configurations": {
         "development": {

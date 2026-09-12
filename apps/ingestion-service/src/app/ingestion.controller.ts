@@ -18,21 +18,23 @@ import { EventIngestDto, AttributeIngestDto, EvaluateSegmentDto } from '@engage-
 import { TenantGuard, InternalAuthGuard } from '@engage-backend/common';
 
 @Controller('engage/ingestion/v1')
-@UseGuards(TenantGuard)
 export class IngestionController {
   constructor(private readonly ingestionService: IngestionService) { }
 
   @Post('events')
+  @UseGuards(TenantGuard)
   async ingestEvent(@Req() req: any, @Body() dto: EventIngestDto) {
     return this.ingestionService.createEvent(req.tenantId, dto);
   }
 
   @Post('attributes')
+  @UseGuards(TenantGuard)
   async ingestAttributes(@Req() req: any, @Body() dto: AttributeIngestDto) {
     return this.ingestionService.createAttributes(req.tenantId, dto);
   }
 
   @Post('import/csv')
+  @UseGuards(TenantGuard)
   @UseInterceptors(FileInterceptor('file'))
   async uploadCsv(@Req() req: any, @UploadedFile() file: any) {
     if (!file) {
@@ -49,12 +51,13 @@ export class IngestionController {
   }
 
   @Get('import/:importId/status')
+  @UseGuards(TenantGuard)
   async getStatus(@Req() req: any, @Param('importId') importId: string) {
     return this.ingestionService.getImportStatus(req.tenantId, importId);
   }
 
   @Get('events')
-  @UseGuards(InternalAuthGuard)
+  @UseGuards(TenantGuard, InternalAuthGuard)
   async getEventsInternal(
     @Req() req: any,
     @Query('userId') userId: string,
@@ -70,8 +73,14 @@ export class IngestionController {
   }
 
   @Post('segments/evaluate')
-  @UseGuards(InternalAuthGuard)
+  @UseGuards(TenantGuard, InternalAuthGuard)
   async evaluateSegment(@Req() req: any, @Body() dto: EvaluateSegmentDto) {
     return this.ingestionService.evaluateSegment(req.tenantId, dto);
+  }
+
+  @Get('system-events')
+  @UseGuards(InternalAuthGuard)
+  async getSystemEvents() {
+    return { events: this.ingestionService.getSystemEventNames() };
   }
 }
