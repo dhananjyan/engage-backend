@@ -33,9 +33,14 @@ import Redis from 'ioredis';
       },
       inject: [ConfigService],
     }),
-    BullModule.registerQueue({
-      name: 'csv-import-queue',
-    }),
+    BullModule.registerQueue(
+      {
+        name: 'csv-import-queue',
+      },
+      {
+        name: 'profile-events',
+      }
+    ),
     CommonModule,
   ],
   controllers: [IngestionController],

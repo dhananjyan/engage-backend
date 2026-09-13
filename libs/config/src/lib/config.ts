@@ -64,9 +64,11 @@ export const ingestionConfigSchema = Joi.object({
 export const profileConfigSchema = Joi.object({
   ...baseConfigSchema,
   DATABASE_URL: Joi.string().required(),
+  REDIS_URL: Joi.string().required(),
   INGESTION_SERVICE_URL: Joi.string().required(),
   INGESTION_SERVICE_TIMEOUT_MS: Joi.number().default(5000),
-  DEFAULT_CONSENT_STATUS: Joi.string().valid('opted_in', 'opted_out', 'bounced').default('opted_out'),
+  DEFAULT_CONSENT_CHANNELS: Joi.string().default('email,push'),
+  DEFAULT_CONSENT_STATUS: Joi.string().valid('opted_in', 'opted_out', 'bounced').default('opted_in'),
 });
 
 export const segmentationConfigSchema = Joi.object({

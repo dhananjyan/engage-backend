@@ -16,6 +16,7 @@ import { AuthController } from './controllers/auth.controller';
 import { createHash } from 'crypto';
 import { of } from 'rxjs';
 import { HealthCheckService } from '@nestjs/terminus';
+import { GatewayExceptionFilter } from './gateway-exception.filter';
 
 describe('Gateway Service Isolation Integration Tests', () => {
   let jwtService: JwtService;
@@ -540,6 +541,95 @@ describe('Gateway Service Isolation Integration Tests', () => {
         expect(ingestionProxyService.forwardGetEvents).toHaveBeenCalledWith(undefined, '1', '30');
         expect(resMock.status).toHaveBeenCalledWith(200);
         expect(resMock.json).toHaveBeenCalledWith(mockEvents);
+      });
+    });
+
+    describe('Gateway Downstream Error Pass-Through (GatewayExceptionFilter)', () => {
+      let gatewayFilter: GatewayExceptionFilter;
+
+      beforeEach(() => {
+        gatewayFilter = new GatewayExceptionFilter(logger, contextStore);
+      });
+
+      it('should pass through downstream 400 Bad Request error when downstream call fails', async () => {
+        const downstreamAxiosError = {
+          isAxiosError: true,
+          name: 'AxiosError',
+          message: 'Request failed with status code 400',
+          response: {
+            status: 400,
+            data: {
+              statusCode: 400,
+              message: 'Invalid userId parameter: format mismatch',
+              error: 'Bad Request',
+            },
+            headers: {},
+          },
+        };
+
+        const resMock: any = {
+          status: jest.fn().mockReturnThis(),
+          json: jest.fn().mockReturnThis(),
+          headersSent: false,
+        };
+
+        const hostMock: any = {
+          switchToHttp: () => ({
+            getResponse: () => resMock,
+            getRequest: () => ({ headers: { 'x-request-id': 'req-integration-400' } }),
+          }),
+        };
+
+        gatewayFilter.catch(downstreamAxiosError, hostMock);
+
+        expect(resMock.status).toHaveBeenCalledWith(400);
+        expect(resMock.json).toHaveBeenCalledWith(
+          expect.objectContaining({
+            statusCode: 400,
+            message: 'Invalid userId parameter: format mismatch',
+            requestId: 'req-integration-400',
+          })
+        );
+      });
+
+      it('should pass through downstream 404 Not Found error instead of returning 500', async () => {
+        const downstreamAxiosError = {
+          isAxiosError: true,
+          name: 'AxiosError',
+          message: 'Request failed with status code 404',
+          response: {
+            status: 404,
+            data: {
+              statusCode: 404,
+              message: 'Profile with externalUserId non-existent-user not found',
+            },
+            headers: {},
+          },
+        };
+
+        const resMock: any = {
+          status: jest.fn().mockReturnThis(),
+          json: jest.fn().mockReturnThis(),
+          headersSent: false,
+        };
+
+        const hostMock: any = {
+          switchToHttp: () => ({
+            getResponse: () => resMock,
+            getRequest: () => ({ headers: { 'x-request-id': 'req-integration-404' } }),
+          }),
+        };
+
+        gatewayFilter.catch(downstreamAxiosError, hostMock);
+
+        expect(resMock.status).toHaveBeenCalledWith(404);
+        expect(resMock.json).toHaveBeenCalledWith(
+          expect.objectContaining({
+            statusCode: 404,
+            message: 'Profile with externalUserId non-existent-user not found',
+            requestId: 'req-integration-404',
+          })
+        );
       });
     });
   });

@@ -2,7 +2,8 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app/app.module';
-import { CommonLogger, GlobalExceptionFilter, RequestContextStore } from '@engage-backend/common';
+import { CommonLogger, RequestContextStore } from '@engage-backend/common';
+import { GatewayExceptionFilter } from './app/gateway-exception.filter';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -21,7 +22,7 @@ async function bootstrap() {
   const commonLogger = app.get(CommonLogger);
   const contextStore = app.get(RequestContextStore);
   app.useLogger(commonLogger);
-  app.useGlobalFilters(new GlobalExceptionFilter(commonLogger, contextStore));
+  app.useGlobalFilters(new GatewayExceptionFilter(commonLogger, contextStore));
 
   // Swagger Documentation Setup
   const config = new DocumentBuilder()

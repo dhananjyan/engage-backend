@@ -3,6 +3,7 @@ import { PrismaService } from './prisma.service';
 import { ListUsersQueryDto, UpdateConsentDto, CreateProfileDto } from '@engage-backend/dto';
 import { HttpClientService, CommonLogger } from '@engage-backend/common';
 import { firstValueFrom } from 'rxjs';
+import { ProfileUpsertService } from './profile-upsert.service';
 
 @Injectable()
 export class ProfileService {
@@ -10,6 +11,8 @@ export class ProfileService {
     private readonly prisma: PrismaService,
     private readonly httpClient: HttpClientService,
     private readonly logger: CommonLogger,
+
+    private readonly profileUpsertService: ProfileUpsertService,
   ) { }
 
   async listProfiles(tenantId: string, query: ListUsersQueryDto) {
@@ -28,11 +31,20 @@ export class ProfileService {
     const skip = (page - 1) * limit;
 
     const where: any = { tenantId };
-    if (query.email) {
-      where.email = query.email;
+    if (query.email && query.email.trim()) {
+      where.email = query.email.trim();
     }
-    if (query.externalUserId) {
-      where.externalUserId = query.externalUserId;
+    if (query.externalUserId && query.externalUserId.trim()) {
+      where.externalUserId = query.externalUserId.trim();
+    }
+    if (query.search && query.search.trim()) {
+      const term = query.search.trim();
+      where.OR = [
+        { externalUserId: { contains: term, mode: 'insensitive' } },
+        { email: { contains: term, mode: 'insensitive' } },
+        { name: { contains: term, mode: 'insensitive' } },
+        { phone: { contains: term, mode: 'insensitive' } },
+      ];
     }
 
     const profiles = await this.prisma.profile.findMany({
@@ -48,65 +60,65 @@ export class ProfileService {
     }));
   }
 
-  async getProfile(tenantId: string, externalUserId: string) {
+  async getProfile(tenantId: string, id: string) {
     this.logger.customLog(
       'info',
       'profile-service',
       'ProfileService.getProfile',
-      `Fetching detailed profile: ${externalUserId}`,
+      `Fetching detailed profile: ${id}`,
       { tenantId }
     );
 
     const profile = await this.prisma.profile.findFirst({
-      where: { externalUserId, tenantId },
+      where: { id, tenantId },
     });
 
     if (!profile) {
-      throw new NotFoundException(`Profile with externalUserId ${externalUserId} not found`);
+      throw new NotFoundException(`Profile with id ${id} not found`);
     }
 
-    let events = [];
-    let errorMetadata: any = null;
+    // let events = [];
+    // let errorMetadata: any = null;
 
-    try {
-      const ingestionBaseUrl = process.env.INGESTION_SERVICE_URL || 'http://localhost:3001';
-      const ingestionUrl = `${ingestionBaseUrl}/engage/ingestion/v1/events?userId=${externalUserId}`;
-      const timeoutMs = Number(process.env.INGESTION_SERVICE_TIMEOUT_MS) || 5000;
+    // try {
+    //   const ingestionBaseUrl = process.env.INGESTION_SERVICE_URL || 'http://localhost:3001';
+    //   const ingestionUrl = `${ingestionBaseUrl}/engage/ingestion/v1/events?userId=${externalUserId}`;
+    //   const timeoutMs = Number(process.env.INGESTION_SERVICE_TIMEOUT_MS) || 5000;
 
-      this.logger.customLog(
-        'info',
-        'profile-service',
-        'ProfileService.getProfile',
-        `Calling ingestion-service: ${ingestionUrl} (timeout: ${timeoutMs}ms)`,
-        { tenantId, userId: externalUserId }
-      );
+    //   this.logger.customLog(
+    //     'info',
+    //     'profile-service',
+    //     'ProfileService.getProfile',
+    //     `Calling ingestion-service: ${ingestionUrl} (timeout: ${timeoutMs}ms)`,
+    //     { tenantId, userId: externalUserId }
+    //   );
 
-      const res = await firstValueFrom(
-        this.httpClient.get(ingestionUrl, { timeout: timeoutMs })
-      );
-      events = res.data || [];
-    } catch (err: any) {
-      this.logger.customLog(
-        'error',
-        'profile-service',
-        'ProfileService.getProfile',
-        `Failed to retrieve events from ingestion-service: ${err.message}`,
-        { tenantId, userId: externalUserId }
-      );
+    //   const res = await firstValueFrom(
+    //     this.httpClient.get(ingestionUrl, { timeout: timeoutMs })
+    //   );
+    //   events = res.data || [];
+    // } catch (err: any) {
+    //   this.logger.customLog(
+    //     'error',
+    //     'profile-service',
+    //     'ProfileService.getProfile',
+    //     `Failed to retrieve events from ingestion-service: ${err.message}`,
+    //     { tenantId, userId: externalUserId }
+    //   );
 
-      errorMetadata = {
-        eventHistoryError: {
-          code: 'INGESTION_UNAVAILABLE',
-          message: `Ingestion service unreachable or timed out: ${err.message}`,
-        },
-      };
-    }
+    //   errorMetadata = {
+    //     eventHistoryError: {
+    //       code: 'INGESTION_UNAVAILABLE',
+    //       message: `Ingestion service unreachable or timed out: ${err.message}`,
+    //     },
+    //   };
+    // }
 
     return {
       ...profile,
       attributes: profile.attributes || {},
-      events,
-      ...(errorMetadata && { _metadata: errorMetadata }),
+      // events,
+      // ...(errorMetadata && { _metadata: errorMetadata }),
     };
   }
 
@@ -149,20 +161,20 @@ export class ProfileService {
     });
   }
 
-  async getConsent(tenantId: string, externalUserId: string, channel?: string) {
+  async getConsent(tenantId: string, id: string, channel?: string) {
     this.logger.customLog(
       'info',
       'profile-service',
       'ProfileService.getConsent',
-      `Fetching consent details for user: ${externalUserId}${channel ? ` (channel: ${channel})` : ''}`,
+      `Fetching consent details for user: ${id}${channel ? ` (channel: ${channel})` : ''}`,
       { tenantId }
     );
 
     const profile = await this.prisma.profile.findFirst({
-      where: { externalUserId, tenantId },
+      where: { id, tenantId },
     });
     if (!profile) {
-      throw new NotFoundException(`Profile with externalUserId ${externalUserId} not found`);
+      throw new NotFoundException(`Profile with id ${id} not found`);
     }
     const userId = profile.id;
 
@@ -187,53 +199,18 @@ export class ProfileService {
       { tenantId }
     );
 
-    try {
-      const profile = await this.prisma.profile.create({
-        data: {
-          tenantId,
-          externalUserId: dto.externalUserId,
-          email: dto.email || null,
-          name: dto.name || null,
-          plan: dto.plan || null,
-          attributes: dto.attributes || {},
-        },
-      });
+    const result = await this.profileUpsertService.upsertFromEvent({
+      tenantId,
+      userId: dto.externalUserId || dto.userId,
+      eventName: 'profile_create',
+      properties: {
+        email: dto.email,
+        name: dto.name,
+        plan: dto.plan,
+        attributes: dto.attributes,
+      },
+    });
 
-      const defaultStatus = process.env.DEFAULT_CONSENT_STATUS || 'opted_out';
-      const channels = ['email', 'push', 'sms', 'whatsapp'];
-
-      for (const channel of channels) {
-        await this.prisma.consent.upsert({
-          where: {
-            tenantId_userId_channel: {
-              tenantId,
-              userId: dto.userId,
-              channel,
-            },
-          },
-          create: {
-            tenantId,
-            userId: dto.userId,
-            channel,
-            status: defaultStatus,
-            updatedReason: 'Default status applied on profile creation',
-          },
-          update: {
-            status: defaultStatus,
-            updatedReason: 'Default status applied on profile creation',
-          },
-        });
-      }
-
-      return profile;
-    } catch (err: any) {
-      const existing = await this.prisma.profile.findFirst({
-        where: { id: dto.userId, tenantId },
-      });
-      if (existing) {
-        return existing;
-      }
-      throw err;
-    }
+    return result.profile;
   }
 }

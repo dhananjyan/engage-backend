@@ -2,12 +2,17 @@ import { Injectable, BadRequestException, NotFoundException, PayloadTooLargeExce
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { PrismaService } from './prisma.service';
-import { EventIngestDto, AttributeIngestDto, EvaluateSegmentDto } from '@engage-backend/dto';
+import {
+  EventIngestDto,
+  AttributeIngestDto,
+  EvaluateSegmentDto,
+  ReservedEventName,
+  ProfileEventPropertiesDto,
+  ConsentEventPropertiesDto,
+} from '@engage-backend/dto';
 import { RequestContextStore, CommonLogger, HttpClientService } from '@engage-backend/common';
-import { firstValueFrom } from 'rxjs';
-import { randomUUID } from 'crypto';
-import { isUUID } from 'class-validator';
-
+import { validateSync } from 'class-validator';
+import { plainToInstance } from 'class-transformer';
 import { ConfigService } from '@nestjs/config';
 
 @Injectable()
@@ -19,11 +24,45 @@ export class IngestionService {
     private readonly httpClient: HttpClientService,
     private readonly configService: ConfigService,
     @InjectQueue('csv-import-queue') private readonly csvQueue: Queue,
+    @InjectQueue('profile-events') private readonly profileEventsQueue: Queue,
   ) { }
 
   getSystemEventNames(): Record<string, string> {
     const raw = this.configService.get<string>('SYSTEM_EVENT_NAMES') || '{}';
     return JSON.parse(raw);
+  }
+
+  private validateReservedEventProperties(eventName: string, properties?: Record<string, any>) {
+    if (
+      eventName === ReservedEventName.PROFILE_CREATE ||
+      eventName === ReservedEventName.PROFILE_UPDATE
+    ) {
+      if (properties) {
+        if (typeof properties !== 'object' || Array.isArray(properties)) {
+          throw new BadRequestException('properties must be an object');
+        }
+        const dto = plainToInstance(ProfileEventPropertiesDto, properties);
+        const errors = validateSync(dto, { whitelist: true });
+        if (errors.length > 0) {
+          const messages = errors.flatMap((e) => Object.values(e.constraints || {}));
+          throw new BadRequestException(
+            `Invalid properties for ${eventName}: ${messages.join(', ')}`
+          );
+        }
+      }
+    } else if (eventName === ReservedEventName.CONSENT_UPDATE) {
+      if (!properties || typeof properties !== 'object' || Array.isArray(properties)) {
+        throw new BadRequestException('properties must be an object for consent_update event');
+      }
+      const dto = plainToInstance(ConsentEventPropertiesDto, properties);
+      const errors = validateSync(dto, { whitelist: true });
+      if (errors.length > 0) {
+        const messages = errors.flatMap((e) => Object.values(e.constraints || {}));
+        throw new BadRequestException(
+          `Invalid properties for ${eventName}: ${messages.join(', ')}`
+        );
+      }
+    }
   }
 
   async createEvent(tenantId: string, dto: EventIngestDto) {
@@ -33,7 +72,7 @@ export class IngestionService {
       throw new PayloadTooLargeException(`Payload size limit exceeded: Maximum allowed is ${limitBytes} bytes`);
     }
 
-    // await this.ensureProfileExists(tenantId, dto.userId);
+    this.validateReservedEventProperties(dto.eventName, dto.properties);
 
     this.logger.customLog(
       'info',
@@ -43,7 +82,7 @@ export class IngestionService {
       { tenantId, userId: dto.userId }
     );
 
-    return this.prisma.event.create({
+    const event = await this.prisma.event.create({
       data: {
         tenantId,
         userId: dto.userId,
@@ -53,6 +92,35 @@ export class IngestionService {
         properties: dto.properties || {},
       },
     });
+
+    const isReserved = Object.values(ReservedEventName).includes(dto.eventName as ReservedEventName);
+    if (isReserved) {
+      const payload = {
+        tenantId,
+        userId: dto.userId,
+        eventName: dto.eventName,
+        properties: dto.properties || {},
+        requestId: this.contextStore.getRequestId(),
+        timestamp: this.contextStore.getTimestamp() || new Date().toISOString(),
+      };
+
+      try {
+        await this.profileEventsQueue.add(dto.eventName, payload, {
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 1000 },
+        });
+      } catch (queueErr: any) {
+        this.logger.customLog(
+          'error',
+          'ingestion-service',
+          'IngestionService.createEvent',
+          `Failed to enqueue profile event: ${queueErr.message}`,
+          { tenantId, userId: dto.userId, eventName: dto.eventName }
+        );
+      }
+    }
+
+    return event;
   }
 
   async createAttributes(tenantId: string, dto: AttributeIngestDto) {
@@ -61,8 +129,6 @@ export class IngestionService {
     if (sizeBytes > limitBytes) {
       throw new PayloadTooLargeException(`Payload size limit exceeded: Maximum allowed is ${limitBytes} bytes`);
     }
-
-    // await this.ensureProfileExists(tenantId, dto.userId, dto.attributes);
 
     this.logger.customLog(
       'info',
@@ -95,52 +161,6 @@ export class IngestionService {
     }
 
     return { success: true };
-  }
-
-  async ensureProfileExists(tenantId: string, userId: string, initialAttributes?: Record<string, any>) {
-    const profileBaseUrl = process.env.PROFILE_SERVICE_URL || 'http://localhost:3002';
-    const checkUrl = `${profileBaseUrl}/engage/profile/v1/users/${userId}`;
-
-    this.logger.customLog("info", "ingestion-service", 'IngestionService.ensureProfileExists', "")
-    try {
-      await firstValueFrom(this.httpClient.get(checkUrl));
-    } catch (err: any) {
-      if (err.response?.status === 404) {
-        const createUrl = `${profileBaseUrl}/engage/profile/v1/users`;
-
-        const email = initialAttributes?.email || null;
-        const name = initialAttributes?.name || null;
-        const plan = initialAttributes?.plan || null;
-        const externalUserId = userId;
-
-        const attributes: Record<string, any> = { ...initialAttributes };
-        delete attributes.email;
-        delete attributes.name;
-        delete attributes.plan;
-        delete attributes.externalUserId;
-
-        const profileUserId = isUUID(userId) ? userId : randomUUID();
-
-        await firstValueFrom(
-          this.httpClient.post(createUrl, {
-            userId: profileUserId,
-            externalUserId,
-            email,
-            name,
-            plan,
-            attributes,
-          })
-        );
-      } else {
-        this.logger.customLog(
-          'error',
-          'ingestion-service',
-          'IngestionService.ensureProfileExists',
-          `Failed to check profile existence: ${err.message}`,
-          { tenantId }
-        );
-      }
-    }
   }
 
   async getEvents(tenantId: string, userId?: string, page = 1, limit = 20) {

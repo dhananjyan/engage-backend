@@ -3,7 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { TerminusModule } from '@nestjs/terminus';
-import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR, APP_FILTER } from '@nestjs/core';
 import Redis from 'ioredis';
 import {
   CommonModule,
@@ -17,6 +17,7 @@ import { gatewayConfigSchema, validateConfig } from '@engage-backend/config';
 import { GatewayAuthGuard } from './gateway-auth.guard';
 import { GatewayThrottlerGuard } from './gateway-throttler.guard';
 import { ApiKeyResolverService } from './api-key-resolver.service';
+import { GatewayExceptionFilter } from './gateway-exception.filter';
 
 // Controllers
 import { IngestionGatewayController } from './controllers/ingestion.controller';
@@ -141,10 +142,10 @@ import { ReportingProxyService } from './proxies/reporting-proxy.service';
 
     // Global exception filter provider
     {
-      provide: 'APP_FILTER',
-      useClass: GlobalExceptionFilter,
+      provide: APP_FILTER,
+      useClass: GatewayExceptionFilter,
     },
   ],
 })
 export class AppModule {}
-export { GlobalExceptionFilter };
+export { GatewayExceptionFilter, GlobalExceptionFilter };

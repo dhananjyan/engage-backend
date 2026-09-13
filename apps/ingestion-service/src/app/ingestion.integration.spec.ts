@@ -7,7 +7,8 @@ import { CsvImportProcessor } from './csv-import.processor';
 import { CommonLogger, RequestContextStore, TenantGuard, InternalAuthGuard, HttpClientService } from '@engage-backend/common';
 import { of } from 'rxjs';
 import { Job } from 'bullmq';
-import { EventSource } from '@engage-backend/dto';
+import { getQueueToken } from '@nestjs/bullmq';
+import { EventSource, ReservedEventName, ConsentChannel, ConsentStatus } from '@engage-backend/dto';
 import { ConfigService } from '@nestjs/config';
 
 describe('Ingestion Service Integration Tests', () => {
@@ -20,6 +21,7 @@ describe('Ingestion Service Integration Tests', () => {
   let prismaMock: any;
   let loggerMock: any;
   let csvQueueMock: any;
+  let profileEventsQueueMock: any;
   let httpClientMock: any;
 
   const mockTenantId = '11111111-1111-1111-1111-111111111111';
@@ -54,6 +56,10 @@ describe('Ingestion Service Integration Tests', () => {
       add: jest.fn().mockResolvedValue({ id: 'job-id-123' }),
     };
 
+    profileEventsQueueMock = {
+      add: jest.fn().mockResolvedValue({ id: 'prof-job-123' }),
+    };
+
     httpClientMock = {
       get: jest.fn().mockImplementation(() => of({ data: { id: mockUserId } })),
       post: jest.fn().mockImplementation(() => of({ data: {} })),
@@ -79,6 +85,22 @@ describe('Ingestion Service Integration Tests', () => {
         {
           provide: 'BullQueue_csv-import-queue',
           useValue: csvQueueMock,
+        },
+        {
+          provide: getQueueToken('csv-import-queue'),
+          useValue: csvQueueMock,
+        },
+        {
+          provide: 'profile-eventsQueue',
+          useValue: profileEventsQueueMock,
+        },
+        {
+          provide: 'BullQueue_profile-events',
+          useValue: profileEventsQueueMock,
+        },
+        {
+          provide: getQueueToken('profile-events'),
+          useValue: profileEventsQueueMock,
         },
         {
           provide: HttpClientService,
@@ -487,7 +509,8 @@ describe('Ingestion Service Integration Tests', () => {
         loggerMock,
         httpClientMock,
         configMock,
-        csvQueueMock
+        csvQueueMock,
+        profileEventsQueueMock
       );
     });
 
@@ -715,4 +738,183 @@ describe('Ingestion Service Integration Tests', () => {
       expect(result.id).toBe('login-evt-123');
     });
   });
+
+  describe('Reserved Profile & Consent Events (ingestion-service)', () => {
+    beforeEach(() => {
+      process.env.MAX_EVENT_PAYLOAD_BYTES = '51200';
+    });
+
+    it('should reject profile_create if email is invalid', async () => {
+      const dto = {
+        eventName: ReservedEventName.PROFILE_CREATE,
+        userId: mockUserId,
+        source: EventSource.SDK_WEB,
+        occurredAt: new Date().toISOString(),
+        properties: { email: 'invalid-email' },
+      };
+
+      await expect(
+        controller.ingestEvent({ tenantId: mockTenantId }, dto as any)
+      ).rejects.toThrow(BadRequestException);
+      expect(prismaMock.event.create).not.toHaveBeenCalled();
+      expect(profileEventsQueueMock.add).not.toHaveBeenCalled();
+    });
+
+    it('should reject consent_update if properties is missing or invalid', async () => {
+      const dtoMissing = {
+        eventName: ReservedEventName.CONSENT_UPDATE,
+        userId: mockUserId,
+        source: EventSource.SDK_WEB,
+        occurredAt: new Date().toISOString(),
+      };
+
+      await expect(
+        controller.ingestEvent({ tenantId: mockTenantId }, dtoMissing as any)
+      ).rejects.toThrow(BadRequestException);
+
+      const dtoInvalidChannel = {
+        eventName: ReservedEventName.CONSENT_UPDATE,
+        userId: mockUserId,
+        source: EventSource.SDK_WEB,
+        occurredAt: new Date().toISOString(),
+        properties: { channel: 'invalid_channel', status: ConsentStatus.OPTED_IN },
+      };
+
+      await expect(
+        controller.ingestEvent({ tenantId: mockTenantId }, dtoInvalidChannel as any)
+      ).rejects.toThrow(BadRequestException);
+      expect(prismaMock.event.create).not.toHaveBeenCalled();
+      expect(profileEventsQueueMock.add).not.toHaveBeenCalled();
+    });
+
+    it('should persist profile_create event and enqueue job onto profile-events with URC context', async () => {
+      contextStore.enterWith({ requestId: 'req-urc-123', timestamp: '2026-09-12T10:00:00.000Z' });
+      const dto = {
+        eventName: ReservedEventName.PROFILE_CREATE,
+        userId: mockUserId,
+        source: EventSource.SDK_WEB,
+        occurredAt: new Date().toISOString(),
+        properties: {
+          email: 'jane@example.com',
+          name: 'Jane Doe',
+          phone: '+1-555-0100',
+          attributes: { plan: 'premium', country: 'US' },
+        },
+      };
+
+      const createdEvent = { id: 'evt-profile-create-1', ...dto };
+      prismaMock.event.create.mockResolvedValue(createdEvent);
+
+      const result = await controller.ingestEvent({ tenantId: mockTenantId }, dto as any);
+
+      expect(prismaMock.event.create).toHaveBeenCalledWith({
+        data: {
+          tenantId: mockTenantId,
+          userId: mockUserId,
+          eventName: ReservedEventName.PROFILE_CREATE,
+          source: EventSource.SDK_WEB,
+          occurredAt: expect.any(Date),
+          properties: dto.properties,
+        },
+      });
+
+      expect(profileEventsQueueMock.add).toHaveBeenCalledWith(
+        ReservedEventName.PROFILE_CREATE,
+        {
+          tenantId: mockTenantId,
+          userId: mockUserId,
+          eventName: ReservedEventName.PROFILE_CREATE,
+          properties: dto.properties,
+          requestId: 'req-urc-123',
+          timestamp: '2026-09-12T10:00:00.000Z',
+        },
+        {
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 1000 },
+        }
+      );
+
+      expect(result.id).toBe('evt-profile-create-1');
+    });
+
+    it('should persist consent_update event and enqueue to profile-events queue', async () => {
+      const dto = {
+        eventName: ReservedEventName.CONSENT_UPDATE,
+        userId: mockUserId,
+        source: EventSource.SDK_WEB,
+        occurredAt: new Date().toISOString(),
+        properties: {
+          channel: ConsentChannel.EMAIL,
+          status: ConsentStatus.OPTED_OUT,
+          updatedReason: 'User clicked unsubscribe in email footer',
+        },
+      };
+
+      const createdEvent = { id: 'evt-consent-1', ...dto };
+      prismaMock.event.create.mockResolvedValue(createdEvent);
+
+      const result = await controller.ingestEvent({ tenantId: mockTenantId }, dto as any);
+
+      expect(prismaMock.event.create).toHaveBeenCalled();
+      expect(profileEventsQueueMock.add).toHaveBeenCalledWith(
+        ReservedEventName.CONSENT_UPDATE,
+        expect.objectContaining({
+          tenantId: mockTenantId,
+          userId: mockUserId,
+          eventName: ReservedEventName.CONSENT_UPDATE,
+          properties: dto.properties,
+        }),
+        expect.any(Object)
+      );
+      expect(result.id).toBe('evt-consent-1');
+    });
+
+    it('should log error but return 201 with persisted event if queue enqueue fails', async () => {
+      profileEventsQueueMock.add.mockRejectedValueOnce(new Error('Redis connection failure'));
+
+      const dto = {
+        eventName: ReservedEventName.PROFILE_UPDATE,
+        userId: mockUserId,
+        source: EventSource.SDK_WEB,
+        occurredAt: new Date().toISOString(),
+        properties: { name: 'Jane Updated' },
+      };
+
+      const createdEvent = { id: 'evt-prof-update-1', ...dto };
+      prismaMock.event.create.mockResolvedValue(createdEvent);
+
+      const result = await controller.ingestEvent({ tenantId: mockTenantId }, dto as any);
+
+      expect(prismaMock.event.create).toHaveBeenCalled();
+      expect(profileEventsQueueMock.add).toHaveBeenCalled();
+      expect(loggerMock.customLog).toHaveBeenCalledWith(
+        'error',
+        'ingestion-service',
+        'IngestionService.createEvent',
+        expect.stringContaining('Failed to enqueue profile event: Redis connection failure'),
+        expect.objectContaining({ tenantId: mockTenantId, userId: mockUserId, eventName: ReservedEventName.PROFILE_UPDATE })
+      );
+      expect(result.id).toBe('evt-prof-update-1');
+    });
+
+    it('should not enqueue to profile-events for standard behavioral events', async () => {
+      const dto = {
+        eventName: 'purchase_completed',
+        userId: mockUserId,
+        source: EventSource.SDK_WEB,
+        occurredAt: new Date().toISOString(),
+        properties: { amount: 99.99 },
+      };
+
+      const createdEvent = { id: 'evt-purchase-1', ...dto };
+      prismaMock.event.create.mockResolvedValue(createdEvent);
+
+      const result = await controller.ingestEvent({ tenantId: mockTenantId }, dto as any);
+
+      expect(prismaMock.event.create).toHaveBeenCalled();
+      expect(profileEventsQueueMock.add).not.toHaveBeenCalled();
+      expect(result.id).toBe('evt-purchase-1');
+    });
+  });
 });
+

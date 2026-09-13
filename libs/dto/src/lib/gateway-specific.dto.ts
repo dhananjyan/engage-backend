@@ -82,6 +82,11 @@ export class ListUsersQueryDto {
   @IsOptional()
   @IsString()
   externalUserId?: string;
+
+  @ApiProperty({ description: 'Filter profiles by search string across email, name, externalUserId, phone', example: 'john', required: false })
+  @IsOptional()
+  @IsString()
+  search?: string;
 }
 
 export class UserIdParamDto {
